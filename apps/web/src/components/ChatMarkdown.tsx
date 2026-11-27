@@ -208,6 +208,7 @@ import { matchInlineSkills } from "@t3tools/shared/inlineSkills";
 import { collectComposerModelMentions } from "@t3tools/client-runtime/composer-model-mentions";
 import { splitMarkdownBlocks } from "./chat/markdownStreamBlocks";
 import { MarkdownMermaidCodeBlock } from "./chat/MarkdownMermaidCodeBlock";
+import { MarkdownPlantUmlCodeBlock } from "./chat/MarkdownPlantUmlCodeBlock";
 import { MarkdownTable } from "./chat/MarkdownTable";
 import { MarkdownDetails } from "./chat/MarkdownDetails";
 import {
@@ -1883,6 +1884,30 @@ const CHAT_MARKDOWN_COMPONENTS = {
         >
           {highlightedCode}
         </MarkdownMermaidCodeBlock>
+      );
+    }
+    const normalizedLanguage = language.toLowerCase();
+    if (
+      normalizedLanguage === "plantuml" ||
+      normalizedLanguage === "puml" ||
+      normalizedLanguage === "uml"
+    ) {
+      return (
+        <MarkdownPlantUmlCodeBlock
+          code={codeBlock.code}
+          language={language}
+          fenceTitle={fenceTitle}
+          theme={resolvedTheme}
+          isStreaming={isStreaming && !isClosedCodeFence(node, text, codeBlock.code)}
+          onExpand={(src) =>
+            expandMedia({
+              images: [{ src, name: gt("PlantUML diagram"), mimeType: "image/svg+xml" }],
+              index: 0,
+            })
+          }
+        >
+          {highlightedCode}
+        </MarkdownPlantUmlCodeBlock>
       );
     }
     return (

@@ -117,6 +117,8 @@ const browserTestProject = {
       "heic-to/csp",
       "jszip",
       "pdfjs-dist",
+      "@plantuml/core",
+      "@plantuml/core/viz-global.js",
       "sql.js",
       "tiff",
     ],

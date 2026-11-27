@@ -285,7 +285,10 @@ function serializeNode(node: Node, inTableCell = false): string {
   const markdownCopy = element.getAttribute("data-markdown-copy");
   if (markdownCopy !== null) {
     // A diagram copies as its fenced source, which is code too.
-    if (element.hasAttribute("data-markdown-mermaid")) {
+    if (
+      element.hasAttribute("data-markdown-mermaid") ||
+      element.hasAttribute("data-markdown-plantuml")
+    ) {
       return verbatimBlock(escapeTablePipes(markdownCopy.trimEnd(), inTableCell));
     }
     return element.hasAttribute("data-markdown-math")
@@ -694,7 +697,9 @@ function mathSourceElement(wrapper: Element): Element {
 }
 
 function sanitizedHtmlFrom(container: Element): string {
-  for (const diagram of container.querySelectorAll("[data-markdown-mermaid]")) {
+  for (const diagram of container.querySelectorAll(
+    "[data-markdown-mermaid], [data-markdown-plantuml]",
+  )) {
     const source = diagram.getAttribute("data-markdown-copy");
     if (source !== null) diagram.replaceChildren(mermaidSourceHtml(source));
   }
@@ -831,7 +836,7 @@ export function chatMarkdownClipboardPayload(
     const ancestorElement =
       ancestor.nodeType === Node.ELEMENT_NODE ? (ancestor as Element) : ancestor.parentElement;
     const diagramSource = ancestorElement
-      ?.closest("[data-markdown-mermaid]")
+      ?.closest("[data-markdown-mermaid], [data-markdown-plantuml]")
       ?.getAttribute("data-markdown-copy");
     if (diagramSource != null) {
       const text = diagramSource.trim();

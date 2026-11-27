@@ -20,6 +20,7 @@ export type FilePreviewKind =
   | "html"
   | "markdown"
   | "mermaid"
+  | "plantuml"
   | "font"
   | "archive"
   | "sqlite"
@@ -52,6 +53,8 @@ export function filePreviewKind(
   if (mime === "text/html") return "html";
   if (mime === "text/markdown" || mime === "text/x-markdown") return "markdown";
   if (richDocuments && mime === "text/vnd.mermaid") return "mermaid";
+  if (richDocuments && (mime === "text/x-plantuml" || mime === "text/vnd.plantuml"))
+    return "plantuml";
   if (richDocuments && mime.startsWith("font/")) return "font";
   // Linux's MIME database also assigns .otf to OpenDocument formula templates.
   // FontFace validates the actual bytes before a specimen is shown.
@@ -69,6 +72,7 @@ export function filePreviewKind(
     if (/^\.html?$/.test(extension)) return "html";
     if (/^\.(md|markdown|mdown|mkd|mdx)$/.test(extension)) return "markdown";
     if (richDocuments && /^\.(mmd|mermaid)$/.test(extension)) return "mermaid";
+    if (richDocuments && /^\.(puml|plantuml)$/.test(extension)) return "plantuml";
     if (richDocuments && isWorkspaceFontPreviewPath(name)) return "font";
     if (richDocuments && extension === ".rtf") return "text";
     const media = mediaMimeTypeFromExtension(extension);

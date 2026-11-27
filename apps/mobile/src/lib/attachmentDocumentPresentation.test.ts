@@ -22,6 +22,9 @@ it.each([
   ["chart.mmd", "text/vnd.mermaid", "text"],
   ["chart.mermaid", "text/plain", "text"],
   ["chart.mmd", "application/octet-stream", "unsupported"],
+  ["chart.puml", "text/x-plantuml", "text"],
+  ["chart.plantuml", "text/plain", "text"],
+  ["chart.puml", "application/octet-stream", "unsupported"],
   ["font.ttf", "font/ttf", "unsupported"],
 ] as const)("preserves mobile's existing path for %s (%s)", (name, mimeType, expected) => {
   expect(filePreviewKind({ name, mimeType }, { richDocuments: false })).toBe(expected);

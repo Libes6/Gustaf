@@ -1098,7 +1098,9 @@ function makeInert(node: Root | Element) {
     }
     if (
       child.tagName === "code" &&
-      String(child.properties.className ?? "").includes("language-mermaid")
+      /(?:^|\s)language-(?:mermaid|plantuml|puml|uml)(?:\s|$)/i.test(
+        String(child.properties.className ?? ""),
+      )
     ) {
       child.properties.className = ["language-text"];
     }
