@@ -102,4 +102,33 @@ describe("QuickJS Code Mode executor", () => {
       }),
     ).rejects.toMatchObject({ code: "result_too_large" });
   });
+
+  it("cleans up unsettled deferred promises when Promise.all rejects early", async () => {
+    let resolveSlow: ((value: unknown) => void) | undefined;
+    const call = vi.fn(async (toolId: string) => {
+      if (toolId === "tracker:fail") {
+        throw Object.assign(new Error("MCP server reported a tool error."), { code: "tool-error" });
+      }
+      return await new Promise((resolve) => {
+        resolveSlow = resolve;
+      });
+    });
+
+    await expect(
+      executeCodeModeScript({
+        code: `async (call) => {
+          return await Promise.all([
+            call("tracker:slow", {}),
+            call("tracker:fail", {}),
+          ]);
+        }`,
+        call,
+      }),
+    ).rejects.toMatchObject({
+      code: "tool-error",
+      message: "MCP server reported a tool error.",
+    });
+
+    resolveSlow?.({ late: true });
+  });
 });

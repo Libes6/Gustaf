@@ -2,6 +2,7 @@ import quickJsVariant from "@jitl/quickjs-singlefile-cjs-release-sync";
 import {
   newQuickJSWASMModuleFromVariant,
   type QuickJSContext,
+  type QuickJSDeferredPromise,
   type QuickJSHandle,
   type QuickJSRuntime,
   type QuickJSWASMModule,
@@ -128,6 +129,7 @@ export function createQuickJsCodeModeExecutor(
 
     const vm = runtime.newContext();
     const disposables: Array<QuickJSHandle> = [];
+    const deferreds = new Set<QuickJSDeferredPromise>();
 
     try {
       return await new Promise<unknown>((resolve, reject) => {
@@ -223,6 +225,7 @@ export function createQuickJsCodeModeExecutor(
 
         const callBridge = vm.newFunction("__gustafCall", (toolIdHandle, argsHandle) => {
           const deferred = vm.newPromise();
+          deferreds.add(deferred);
           if (settled || disposed || signal?.aborted) {
             const errHandle = makeQuickJsErrorHandle(
               vm,
@@ -343,6 +346,12 @@ export function createQuickJsCodeModeExecutor(
       });
     } finally {
       disposed = true;
+      for (const deferred of deferreds) {
+        if (deferred.alive) {
+          deferred.dispose();
+        }
+      }
+      deferreds.clear();
       for (const handle of disposables) {
         handle.dispose();
       }
