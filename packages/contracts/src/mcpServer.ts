@@ -112,7 +112,7 @@ export type McpServerConfig = typeof McpServerConfig.Type;
 export function supportsMcpCodeMode(
   config: Pick<McpServerConfig, "transport"> | undefined,
 ): boolean {
-  return config?.transport.type === "http" && isGitHubHttpMcpUrl(config.transport.url);
+  return config?.transport.type === "http";
 }
 
 export function isMcpCodeModeActive(

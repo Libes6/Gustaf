@@ -138,13 +138,19 @@ describe("MCP Code Mode helpers", () => {
     transport: { type: "http", url: "https://api.githubcopilot.com/mcp/" },
   });
 
-  it("toggles codeMode only for supported GitHub HTTP servers without triggering status rechecks", () => {
+  const stdio = decodeConfig({
+    enabled: true,
+    transport: { type: "stdio", command: "node", args: ["server.js"], env: {} },
+  });
+
+  it("toggles codeMode for HTTP servers and ignores stdio servers without triggering status rechecks", () => {
     const enabled = withCodeMode(github, true);
     expect(enabled.codeMode).toBe(true);
     expect("codeMode" in withCodeMode(enabled, false)).toBe(false);
     expect(mcpStatusKey(enabled)).toBe(mcpStatusKey(github));
-    expect(mcpServerWeight({ approxTokens: 15_000, tools: [] }, enabled, [])).toBeUndefined();
-    expect("codeMode" in withCodeMode(config, true)).toBe(false);
+    expect(mcpServerWeight({ approxTokens: 15_000, tools: [] }, enabled)).toBeUndefined();
+    expect(withCodeMode(config, true).codeMode).toBe(true);
+    expect("codeMode" in withCodeMode(stdio, true)).toBe(false);
   });
 
   it("detects enabled native duplicates pointing at the same GitHub HTTP endpoint", () => {

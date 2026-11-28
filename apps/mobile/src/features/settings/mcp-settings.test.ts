@@ -53,7 +53,7 @@ describe("mobile MCP settings", () => {
     ).toBe("Only Codex, Claude");
   });
 
-  it("toggles codeMode only for supported GitHub HTTP servers", () => {
+  it("toggles codeMode for HTTP servers and ignores stdio servers", () => {
     const github: McpServerConfig = {
       enabled: true,
       transport: { type: "http", url: "https://api.githubcopilot.com/mcp/", headers: {} },
@@ -61,6 +61,10 @@ describe("mobile MCP settings", () => {
     const linear: McpServerConfig = {
       enabled: true,
       transport: { type: "http", url: "https://mcp.linear.app/mcp", headers: {} },
+    };
+    const local: McpServerConfig = {
+      enabled: true,
+      transport: { type: "stdio", command: "node", args: ["server.js"], env: {} },
     };
     expect(mcpCodeModePatch(McpServerId.make("github"), github, true)).toEqual({
       mcpServers: { github: { ...github, codeMode: true } },
@@ -71,7 +75,10 @@ describe("mobile MCP settings", () => {
       mcpServers: { github },
     });
     expect(mcpCodeModePatch(McpServerId.make("linear"), linear, true)).toEqual({
-      mcpServers: { linear },
+      mcpServers: { linear: { ...linear, codeMode: true } },
+    });
+    expect(mcpCodeModePatch(McpServerId.make("local"), local, true)).toEqual({
+      mcpServers: { local },
     });
     expect(mcpServerCodeModeLabel({ ...github, codeMode: true })).toBe("Code Mode");
     expect(mcpServerCodeModeLabel(github)).toBeNull();

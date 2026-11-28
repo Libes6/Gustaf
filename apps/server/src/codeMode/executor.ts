@@ -11,8 +11,8 @@ import type { CodeModeExecuteFn } from "../mcp/toolkits/codeMode/handlers.ts";
 
 const DEFAULT_MEMORY_LIMIT_BYTES = 32 * 1024 * 1024;
 const DEFAULT_MAX_STACK_BYTES = 512 * 1024;
-const DEFAULT_TIMEOUT_MS = 25_000;
-const DEFAULT_MAX_HOST_CALLS = 20;
+const DEFAULT_TIMEOUT_MS = 60_000;
+const DEFAULT_MAX_HOST_CALLS = 60;
 const DEFAULT_MAX_RESULT_BYTES = 64 * 1024;
 
 let modulePromise: Promise<QuickJSWASMModule> | null = null;

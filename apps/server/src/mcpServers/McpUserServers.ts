@@ -218,13 +218,6 @@ const withSecrets = Effect.fnUntraced(function* (
   };
 });
 
-function sameValues(left: Record<string, string>, right: Readonly<Record<string, string>>) {
-  return (
-    Object.keys(left).length === Object.keys(right).length &&
-    Object.entries(left).every(([key, value]) => right[key] === value)
-  );
-}
-
 function normalizedHttpEndpoint(url: string): string | undefined {
   try {
     const parsed = new URL(url);
@@ -450,9 +443,10 @@ const make = Effect.gen(function* () {
         if (isMcpCodeModeActive(server) && server.transport.type === "http") {
           return [id, { codeMode: true, url: server.transport.url }] as const;
         }
+        const { codeMode: _codeMode, ...rest } = server;
         return [
           id,
-          server,
+          rest,
           server.transport.type === "http" && usesGustafSignIn(server)
             ? yield* auth.tokenState(id, server.transport.url)
             : null,

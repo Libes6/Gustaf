@@ -525,7 +525,6 @@ it.effect(
       });
       const linear = {
         enabled: true,
-        codeMode: true,
         transport: { type: "http", url: "https://mcp.linear.app/mcp", headers: {} },
       };
       const nativeSources: NativeMcpSources = { provider: "codex", homeDir: "/home/u" };

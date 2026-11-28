@@ -662,9 +662,10 @@ describe("MCP server settings", () => {
     expect(() =>
       decodeServerSettings({ mcpServers: { figma: { ...stdio, codeMode: true } } }),
     ).toThrow();
-    expect(() =>
-      decodeClientServerSettingsPatch({ mcpServers: { linear: { ...http, codeMode: true } } }),
-    ).toThrow();
+    expect(
+      decodeClientServerSettingsPatch({ mcpServers: { linear: { ...http, codeMode: true } } })
+        .mcpServers?.[linearId]?.codeMode,
+    ).toBe(true);
     expect(
       decodeClientServerSettingsPatch({ mcpServers: { linear: { ...http, codeMode: false } } })
         .mcpServers?.[linearId]?.codeMode,

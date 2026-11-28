@@ -1,5 +1,10 @@
 // @effect-diagnostics globalJsonInEffect:off
-import { isMcpCodeModeActive, McpServerId, type McpServerConfig } from "@t3tools/contracts";
+import {
+  isGitHubHttpMcpUrl,
+  isMcpCodeModeActive,
+  McpServerId,
+  type McpServerConfig,
+} from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -40,16 +45,32 @@ const methods: ReadonlyMap<string, readonly string[]> = new Map([
   ["list_pull_requests", []],
 ]);
 
+const MUTATING_TOOL_NAME_RE =
+  /(?:^|[_-])(create|update|delete|remove|edit|add|set|post|put|patch|write|move|transition|close|reopen|assign|unassign|comment|log_work|add_worklog|bulk|merge|submit|approve|reject|trigger|cancel|rerun|send)(?:$|[_-])/i;
+
 const record = Schema.is(Schema.Record(Schema.String, Schema.Unknown));
 const isServerId = Schema.is(McpServerId);
+const isGitHubServer = (server: McpServerConfig) =>
+  server.transport.type === "http" && isGitHubHttpMcpUrl(server.transport.url);
 const error = (reason: string, message: string) => Object.assign(new Error(message), { reason });
-const denied = () => error("denied", "This GitHub MCP operation is unavailable for this thread.");
-const available = (tool: McpHttpToolDefinition, server: McpServerConfig) =>
-  methods.has(tool.name) &&
-  !server.disabledTools?.includes(tool.name) &&
-  tool.annotations?.destructiveHint !== true &&
-  tool.annotations?.readOnlyHint !== false &&
-  record(tool.inputSchema);
+const denied = () => error("denied", "This MCP operation is unavailable for this thread.");
+const available = (tool: McpHttpToolDefinition, server: McpServerConfig) => {
+  if (
+    server.disabledTools?.includes(tool.name) ||
+    tool.annotations?.destructiveHint === true ||
+    tool.annotations?.readOnlyHint === false ||
+    !record(tool.inputSchema)
+  ) {
+    return false;
+  }
+  if (isGitHubServer(server)) {
+    return methods.has(tool.name);
+  }
+  if (tool.annotations?.readOnlyHint === true) {
+    return true;
+  }
+  return !MUTATING_TOOL_NAME_RE.test(tool.name);
+};
 
 export class CodeModeBroker extends Context.Service<CodeModeBroker, CodeModeBrokerPort>()(
   "t3/CodeModeBroker",
@@ -90,7 +111,7 @@ const make = Effect.gen(function* () {
     const connection = yield* connectHttpMcp({
       url: resolved.url,
       headers: resolved.headers ?? {},
-      maxResponseBytes: 256 * 1024,
+      maxResponseBytes: 512 * 1024,
     }).pipe(Effect.provideService(HttpClient.HttpClient, http));
     yield* connection.initialize;
     return connection;
@@ -137,19 +158,19 @@ const make = Effect.gen(function* () {
       const allowed = yield* allowedServers();
       const [id, name, ...rest] = input.toolId.split(":");
       const server = allowed.find((s) => s.id === id);
-      const variants = name && methods.get(name);
-      if (
-        !server ||
-        !name ||
-        !variants ||
-        rest.length ||
-        server.config.disabledTools?.includes(name)
-      )
+      if (!server || !name || rest.length || server.config.disabledTools?.includes(name))
         return yield* Effect.fail(denied());
+      const github = isGitHubServer(server.config);
+      const variants = github ? methods.get(name) : undefined;
+      if (github && !variants) return yield* Effect.fail(denied());
       const args = input.args === undefined ? {} : input.args;
       if (!record(args) || Buffer.byteLength(JSON.stringify(args)) > 32 * 1024)
-        return yield* Effect.fail(error("invalid-input", "Invalid GitHub MCP arguments."));
-      if (variants.length && (typeof args.method !== "string" || !variants.includes(args.method)))
+        return yield* Effect.fail(error("invalid-input", "Invalid MCP tool arguments."));
+      if (
+        variants &&
+        variants.length > 0 &&
+        (typeof args.method !== "string" || !variants.includes(args.method))
+      )
         return yield* Effect.fail(denied());
       if (input.signal?.aborted) return yield* Effect.fail(error("aborted", "Call cancelled."));
       const connection = yield* connect(server.id, server.config);
@@ -163,11 +184,18 @@ const make = Effect.gen(function* () {
           Schema.is(
             SchemaRepresentation.fromJsonSchemaDocument(JsonSchema.fromSchemaDraft2020_12(schema)),
           )(args),
-        catch: () => error("invalid-schema", "Unsupported GitHub tool schema."),
-      });
+        catch: () => error("invalid-schema", "Unsupported MCP tool schema."),
+      }).pipe(
+        // Third-party HTTP MCP servers sometimes emit Draft-07 schemas that cannot convert cleanly;
+        // keep strict schema rejection for GitHub and let non-GitHub servers validate server-side.
+        Effect.catchIf(
+          () => !github,
+          () => Effect.succeed(true),
+        ),
+      );
       if (!valid)
         return yield* Effect.fail(
-          error("invalid-input", "Arguments do not match the GitHub tool schema."),
+          error("invalid-input", "Arguments do not match the MCP tool schema."),
         );
       const result = yield* connection.callTool(name, args);
       const item = result.content[0];
@@ -181,7 +209,7 @@ const make = Effect.gen(function* () {
       if (result.isError) {
         if (/\b(?:403|401|forbidden|unauthorized)\b/i.test(text ?? ""))
           return yield* Effect.fail(denied());
-        return yield* Effect.fail(error("tool-error", "GitHub MCP reported a tool error."));
+        return yield* Effect.fail(error("tool-error", "MCP server reported a tool error."));
       }
       let value = result.structuredContent ?? result.content;
       if (result.structuredContent === undefined && text !== undefined) {
