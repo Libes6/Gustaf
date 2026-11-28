@@ -250,6 +250,9 @@ export interface AcpAdapterV2RuntimeInput {
   readonly acpMcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
   readonly httpMcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
   readonly userMcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
+  readonly bridgeHttpMcpServer?: NonNullable<
+    AcpSessionRuntime.AcpSessionRuntimeOptions["bridgeHttpMcpServer"]
+  >;
   readonly processEnvironment?: NodeJS.ProcessEnv;
   readonly resumeSessionId?: string;
   readonly interruptPromptOnCancel?: boolean;
@@ -1079,6 +1082,9 @@ interface AcpMcpContext {
   readonly httpServers: ReadonlyArray<EffectAcpSchema.McpServer>;
   /** Plain stdio or http entries whichever way `t3-code` travels; never via the MCP-over-ACP bridge. */
   readonly userServers: ReadonlyArray<EffectAcpSchema.McpServer>;
+  readonly bridgeHttpMcpServer?: NonNullable<
+    AcpSessionRuntime.AcpSessionRuntimeOptions["bridgeHttpMcpServer"]
+  >;
   readonly skippedUserServers?: McpProviderSession.McpProviderSessionConfig["skippedUserServers"];
   readonly processEnvironment?: NodeJS.ProcessEnv;
   readonly endpoint?: string;
@@ -1160,6 +1166,24 @@ function acpMcpContext(
           ]
         : [],
     userServers: (session.userServers ?? []).map(acpUserMcpServer),
+    bridgeHttpMcpServer: (server) => {
+      const headers: Record<string, string> = {};
+      for (const header of server.headers ?? []) {
+        headers[header.name] = header.value;
+      }
+      return {
+        name: server.name,
+        command: self.command,
+        args: [...selfInvocationArgs(self, ["acp-mcp-bridge"])],
+        env: [
+          { name: "ELECTRON_RUN_AS_NODE", value: "1" },
+          { name: "T3_ACP_MCP_ENDPOINT", value: server.url },
+          ...(Object.keys(headers).length > 0
+            ? [{ name: "T3_ACP_MCP_HEADERS_JSON", value: JSON.stringify(headers) }]
+            : []),
+        ],
+      };
+    },
     ...(session.skippedUserServers === undefined
       ? {}
       : { skippedUserServers: session.skippedUserServers }),
@@ -1203,6 +1227,9 @@ function acpMcpActivation(context: AcpMcpContext) {
     acpMcpServers: context.acpServers,
     httpMcpServers: context.httpServers,
     userMcpServers: context.userServers,
+    ...(context.bridgeHttpMcpServer === undefined
+      ? {}
+      : { bridgeHttpMcpServer: context.bridgeHttpMcpServer }),
   };
 }
 
@@ -3004,6 +3031,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             acpMcpServers: mcpContext.acpServers,
             httpMcpServers: mcpContext.httpServers,
             userMcpServers: mcpContext.userServers,
+            ...(mcpContext.bridgeHttpMcpServer === undefined
+              ? {}
+              : { bridgeHttpMcpServer: mcpContext.bridgeHttpMcpServer }),
             ...(mcpContext.processEnvironment === undefined
               ? {}
               : { processEnvironment: mcpContext.processEnvironment }),

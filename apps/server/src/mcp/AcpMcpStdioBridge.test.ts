@@ -517,4 +517,42 @@ describe("AcpMcpStdioBridge", () => {
       expect(signal?.aborted).toBe(true);
     }),
   );
+
+  it.effect("forwards custom HTTP headers without duplicating case-variant defaults", () =>
+    Effect.gen(function* () {
+      const seenHeaders: Array<Record<string, string>> = [];
+      const outputLines: Array<string> = [];
+      const input = new NodeStream.PassThrough();
+      input.end(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} })}\n`);
+
+      yield* runAcpMcpStdioBridge({
+        endpoint: "https://mcp.tracker.yandex.net/mcp",
+        headers: {
+          Authorization: "OAuth tracker-secret",
+          "X-Org-ID": "org-42",
+          Accept: "application/json, text/event-stream",
+        },
+        input,
+        output: { write: (chunk) => outputLines.push(chunk) },
+        fetchImplementation: async (_url, init) => {
+          seenHeaders.push((init?.headers ?? {}) as Record<string, string>);
+          return Response.json({
+            jsonrpc: "2.0",
+            id: 1,
+            result: { protocolVersion: "2025-06-18" },
+          });
+        },
+      });
+
+      expect(seenHeaders).toEqual([
+        {
+          "content-type": "application/json",
+          Authorization: "OAuth tracker-secret",
+          "X-Org-ID": "org-42",
+          Accept: "application/json, text/event-stream",
+        },
+      ]);
+      expect(outputLines).toHaveLength(1);
+    }),
+  );
 });

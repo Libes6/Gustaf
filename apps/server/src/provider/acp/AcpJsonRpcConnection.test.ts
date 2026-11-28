@@ -643,6 +643,86 @@ describe("AcpSessionRuntime", () => {
     );
   });
 
+  it.effect("bridges user HTTP MCP servers to stdio when the agent lacks HTTP MCP support", () => {
+    const requestEvents: Array<AcpSessionRuntime.AcpSessionRequestLogEvent> = [];
+    return Effect.gen(function* () {
+      const runtime = yield* AcpSessionRuntime.AcpSessionRuntime;
+      yield* runtime.start();
+
+      const created = requestEvents.find(
+        (event) => event.method === "session/new" && event.status === "started",
+      );
+      expect(created?.payload).toMatchObject({
+        mcpServers: [
+          { type: "stdio", name: "t3-code", command: "/usr/bin/node", args: [] },
+          {
+            name: "yandex-tracker",
+            command: "/usr/bin/node",
+            args: ["acp-mcp-bridge"],
+            env: [
+              { name: "ELECTRON_RUN_AS_NODE", value: "1" },
+              { name: "T3_ACP_MCP_ENDPOINT", value: "https://mcp.tracker.yandex.net/mcp" },
+              {
+                name: "T3_ACP_MCP_HEADERS_JSON",
+                value: JSON.stringify({
+                  Authorization: "OAuth tracker-secret",
+                  "X-Org-ID": "org-42",
+                }),
+              },
+            ],
+          },
+        ],
+      });
+    }).pipe(
+      Effect.provide(
+        AcpSessionRuntime.layer({
+          spawn: {
+            command: mockAgentCommand,
+            args: mockAgentArgs,
+          },
+          cwd: process.cwd(),
+          clientInfo: { name: "t3-test", version: "0.0.0" },
+          authMethodId: "test",
+          mcpServers: [{ type: "stdio", name: "t3-code", command: "/usr/bin/node", args: [] }],
+          userMcpServers: [
+            {
+              type: "http",
+              name: "yandex-tracker",
+              url: "https://mcp.tracker.yandex.net/mcp",
+              headers: [
+                { name: "Authorization", value: "OAuth tracker-secret" },
+                { name: "X-Org-ID", value: "org-42" },
+              ],
+            },
+          ],
+          bridgeHttpMcpServer: (server) => ({
+            name: server.name,
+            command: "/usr/bin/node",
+            args: ["acp-mcp-bridge"],
+            env: [
+              { name: "ELECTRON_RUN_AS_NODE", value: "1" },
+              { name: "T3_ACP_MCP_ENDPOINT", value: server.url },
+              {
+                name: "T3_ACP_MCP_HEADERS_JSON",
+                value: JSON.stringify(
+                  Object.fromEntries(
+                    (server.headers ?? []).map((header) => [header.name, header.value]),
+                  ),
+                ),
+              },
+            ],
+          }),
+          requestLogger: (event) =>
+            Effect.sync(() => {
+              requestEvents.push(event);
+            }),
+        }),
+      ),
+      Effect.scoped,
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+    );
+  });
+
   it.effect("supports v2 session deletion and secret-safe provider management", () => {
     const requestEvents: Array<AcpSessionRuntime.AcpSessionRequestLogEvent> = [];
     return Effect.gen(function* () {

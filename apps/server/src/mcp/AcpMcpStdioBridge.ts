@@ -48,10 +48,35 @@ const MCP_PROTOCOL_VERSION = "2025-06-18";
 
 export interface AcpMcpStdioBridgeOptions {
   readonly endpoint: string;
-  readonly authorization: string;
+  readonly authorization?: string;
+  readonly headers?: Readonly<Record<string, string>>;
   readonly input: NodeJS.ReadableStream;
   readonly output: { write(chunk: string): unknown };
   readonly fetchImplementation?: (url: string, init?: RequestInit) => Promise<Response>;
+}
+
+function buildBridgeHeaders(
+  base: Readonly<Record<string, string>>,
+  extra: Readonly<Record<string, string>> | undefined,
+  sessionHeaders: Readonly<Record<string, string>>,
+): Record<string, string> {
+  const merged: Record<string, string> = {};
+  const keyByLower = new Map<string, string>();
+  const setHeader = (name: string, value: string) => {
+    const lower = name.toLowerCase();
+    const existing = keyByLower.get(lower);
+    if (existing !== undefined && existing !== name) {
+      delete merged[existing];
+    }
+    keyByLower.set(lower, name);
+    merged[name] = value;
+  };
+  for (const [k, v] of Object.entries(base)) setHeader(k, v);
+  if (extra !== undefined) {
+    for (const [k, v] of Object.entries(extra)) setHeader(k, v);
+  }
+  for (const [k, v] of Object.entries(sessionHeaders)) setHeader(k, v);
+  return merged;
 }
 
 function asEnvelope(value: unknown): JsonRpcEnvelope | null {
@@ -243,13 +268,20 @@ export function runAcpMcpStdioBridge(options: AcpMcpStdioBridgeOptions): Effect.
           try: (signal) =>
             fetchImplementation(options.endpoint, {
               method: "POST",
-              headers: {
-                "content-type": "application/json",
-                accept: "application/json, text/event-stream",
-                authorization: options.authorization,
-                ...(sessionId === null ? {} : { "mcp-session-id": sessionId }),
-                ...(protocolVersion === null ? {} : { "mcp-protocol-version": protocolVersion }),
-              },
+              headers: buildBridgeHeaders(
+                {
+                  "content-type": "application/json",
+                  accept: "application/json, text/event-stream",
+                  ...(options.authorization === undefined
+                    ? {}
+                    : { authorization: options.authorization }),
+                },
+                options.headers,
+                {
+                  ...(sessionId === null ? {} : { "mcp-session-id": sessionId }),
+                  ...(protocolVersion === null ? {} : { "mcp-protocol-version": protocolVersion }),
+                },
+              ),
               body: line,
               signal,
             }),
@@ -361,6 +393,22 @@ async function readStdin(): Promise<string> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
+function parseBridgeHeadersEnv(raw: string | undefined): Readonly<Record<string, string>> | null {
+  if (raw === undefined || raw.trim().length === 0) return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+    const headers: Record<string, string> = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      if (typeof value !== "string") return null;
+      headers[key] = value;
+    }
+    return headers;
+  } catch {
+    return null;
+  }
+}
+
 /** Avoid heavy imports on the ACP first-message path. */
 export async function runAcpMcpCliFastPath(
   command: "acp-mcp-bridge" | "acp-mcp-call",
@@ -368,20 +416,32 @@ export async function runAcpMcpCliFastPath(
 ): Promise<void> {
   const endpoint = process.env.T3_ACP_MCP_ENDPOINT;
   const authorization = process.env.T3_ACP_MCP_AUTHORIZATION;
-  if (endpoint === undefined || authorization === undefined) {
-    process.stderr.write(`${command} requires T3_ACP_MCP_ENDPOINT and T3_ACP_MCP_AUTHORIZATION.\n`);
-    process.exitCode = 2;
-    return;
-  }
   if (command === "acp-mcp-bridge") {
+    const headers = parseBridgeHeadersEnv(process.env.T3_ACP_MCP_HEADERS_JSON);
+    if (endpoint === undefined) {
+      process.stderr.write("acp-mcp-bridge requires T3_ACP_MCP_ENDPOINT.\n");
+      process.exitCode = 2;
+      return;
+    }
+    if (headers === null) {
+      process.stderr.write("T3_ACP_MCP_HEADERS_JSON must be a JSON object of string headers.\n");
+      process.exitCode = 2;
+      return;
+    }
     await Effect.runPromise(
       runAcpMcpStdioBridge({
         endpoint,
-        authorization,
+        ...(authorization === undefined ? {} : { authorization }),
+        headers,
         input: process.stdin,
         output: process.stdout,
       }),
     );
+    return;
+  }
+  if (endpoint === undefined || authorization === undefined) {
+    process.stderr.write(`${command} requires T3_ACP_MCP_ENDPOINT and T3_ACP_MCP_AUTHORIZATION.\n`);
+    process.exitCode = 2;
     return;
   }
   const [tool, argumentsArg] = args;

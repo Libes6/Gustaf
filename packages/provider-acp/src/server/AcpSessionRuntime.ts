@@ -164,6 +164,8 @@ export interface AcpSessionRuntimeOptions {
   readonly httpMcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
   /** The user's own servers, sent beside whichever `t3-code` entry the agent supports. */
   readonly userMcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
+  /** Converts a user HTTP MCP server into a local stdio bridge when the ACP agent lacks HTTP MCP support. */
+  readonly bridgeHttpMcpServer?: (server: AcpHttpMcpServer) => EffectAcpSchema.McpServer;
   readonly requestLogger?: (event: AcpSessionRequestLogEvent) => Effect.Effect<void, never>;
   readonly protocolLogging?: {
     readonly logIncoming?: boolean;
@@ -1115,11 +1117,28 @@ export interface AcpSessionRuntimeStartResult {
   readonly modelConfigId: string | undefined;
 }
 
+export type AcpHttpMcpServer = Extract<
+  EffectAcpSchema.McpServer,
+  { readonly type: "http"; readonly url: string }
+>;
+
+function isAcpHttpMcpServer(server: EffectAcpSchema.McpServer): server is AcpHttpMcpServer {
+  return (
+    "type" in server &&
+    server.type === "http" &&
+    "url" in server &&
+    typeof server.url === "string" &&
+    "name" in server &&
+    typeof server.name === "string"
+  );
+}
+
 export interface AcpSessionActivationOptions {
   readonly mcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
   readonly acpMcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
   readonly httpMcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
   readonly userMcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
+  readonly bridgeHttpMcpServer?: (server: AcpHttpMcpServer) => EffectAcpSchema.McpServer;
 }
 
 export class AcpSessionRuntime extends Context.Service<
@@ -2397,18 +2416,26 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
   ) {
     const userServers = activationOptions?.userMcpServers ?? options.userMcpServers ?? [];
     const httpSupported = initializeResult.agentCapabilities?.mcpCapabilities?.http === true;
-    const unsupported = userServers.filter(
-      (server) => "type" in server && server.type === "http" && !httpSupported,
-    );
+    const bridgeHttp = activationOptions?.bridgeHttpMcpServer ?? options.bridgeHttpMcpServer;
+    const resolvedUserServers: Array<EffectAcpSchema.McpServer> = [];
+    const unsupported: Array<EffectAcpSchema.McpServer> = [];
+    for (const server of userServers) {
+      if (isAcpHttpMcpServer(server) && !httpSupported) {
+        if (bridgeHttp !== undefined) {
+          resolvedUserServers.push(bridgeHttp(server));
+        } else {
+          unsupported.push(server);
+        }
+      } else {
+        resolvedUserServers.push(server);
+      }
+    }
     if (unsupported.length > 0) {
       yield* Effect.logWarning("ACP agent does not support HTTP MCP servers; leaving them out", {
         mcpServers: unsupported.map((server) => server.name),
       });
     }
-    return [
-      ...t3McpServers(initializeResult, activationOptions),
-      ...userServers.filter((server) => !unsupported.includes(server)),
-    ];
+    return [...t3McpServers(initializeResult, activationOptions), ...resolvedUserServers];
   });
 
   const sessionSetupFields = (initializeResult: EffectAcpSchema.InitializeResponse) => {
