@@ -54,6 +54,13 @@ const isGitHubServer = (server: McpServerConfig) =>
   server.transport.type === "http" && isGitHubHttpMcpUrl(server.transport.url);
 const error = (reason: string, message: string) => Object.assign(new Error(message), { reason });
 const denied = () => error("denied", "This MCP operation is unavailable for this thread.");
+const parseJsonOrText = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+};
 const available = (tool: McpHttpToolDefinition, server: McpServerConfig) => {
   if (
     server.disabledTools?.includes(tool.name) ||
@@ -72,8 +79,11 @@ const available = (tool: McpHttpToolDefinition, server: McpServerConfig) => {
   return !MUTATING_TOOL_NAME_RE.test(tool.name);
 };
 
+/**
+ * @effect-expect-leaking McpInvocationContext
+ */
 export class CodeModeBroker extends Context.Service<CodeModeBroker, CodeModeBrokerPort>()(
-  "t3/CodeModeBroker",
+  "t3/codeMode/broker/CodeModeBroker",
 ) {}
 
 const make = Effect.gen(function* () {
@@ -211,13 +221,9 @@ const make = Effect.gen(function* () {
           return yield* Effect.fail(denied());
         return yield* Effect.fail(error("tool-error", "MCP server reported a tool error."));
       }
-      let value = result.structuredContent ?? result.content;
+      let value: unknown = result.structuredContent ?? result.content;
       if (result.structuredContent === undefined && text !== undefined) {
-        try {
-          value = JSON.parse(text);
-        } catch {
-          value = text;
-        }
+        value = parseJsonOrText(text);
       }
       return { value, truncated: record(value) && value.truncated === true };
     },

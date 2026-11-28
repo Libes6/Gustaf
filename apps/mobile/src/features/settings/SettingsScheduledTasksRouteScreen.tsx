@@ -43,9 +43,9 @@ import { scheduledTaskWorktreeBaseRef } from "@t3tools/client-runtime/scheduled-
 import { scheduleTimeZoneLabel } from "@t3tools/client-runtime/scheduled-task-time-zone";
 import type { MessageResolver } from "../../i18n/messages";
 import { useRef, useState, type ReactNode } from "react";
-import { useFocusEffect, useNavigation, usePreventRemove } from "@react-navigation/native";
+import { useNavigation, usePreventRemove } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { AppState, Platform, Pressable, TextInput as RNTextInput, View } from "react-native";
+import { Platform, Pressable, TextInput as RNTextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button } from "../../components/ui/Button";
@@ -60,6 +60,7 @@ import type { ComposerEditorSelection } from "../../components/ComposerEditor";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
+import { useScheduledTasksNow } from "./useScheduledTasksNow";
 import { webhookAddress } from "@t3tools/client-runtime/webhook-address";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { usePreparedConnection } from "../../state/session";
@@ -436,19 +437,7 @@ function PickerRow(props: {
 
 export function SettingsScheduledTasksRouteScreen() {
   const gt = useGT();
-  const [now, setNow] = useState(Date.now);
-  useFocusEffect(() => {
-    const updateNow = () => setNow(Date.now());
-    updateNow();
-    const timer = setInterval(updateNow, 60_000);
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") updateNow();
-    });
-    return () => {
-      clearInterval(timer);
-      subscription.remove();
-    };
-  });
+  const now = useScheduledTasksNow();
   const { availableTargets, selectedTargets, selectedProjectKey, projectGroups } =
     useSettingsEnvironmentFilter();
   const selectedGroup = projectGroups.find((group) => group.key === selectedProjectKey);

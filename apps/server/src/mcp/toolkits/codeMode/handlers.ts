@@ -3,6 +3,7 @@ import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Predicate from "effect/Predicate";
+import * as Schema from "effect/Schema";
 
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -31,15 +32,31 @@ export interface CodeModeBrokerCallResult {
   readonly message?: string | undefined;
 }
 
+export type CodeModeBrokerReasonedError = {
+  readonly reason: string;
+  readonly message: string;
+  readonly status?: number;
+};
+
+export type CodeModeBrokerServiceError = globalThis.Error | CodeModeBrokerReasonedError;
+
 export interface CodeModeBrokerPort {
   readonly discover: (
     input: CodeModeDiscoverRequest,
-  ) => Effect.Effect<CodeModeDiscoverResult, unknown, McpInvocationContext.McpInvocationContext>;
+  ) => Effect.Effect<
+    CodeModeDiscoverResult,
+    CodeModeBrokerServiceError,
+    McpInvocationContext.McpInvocationContext
+  >;
   readonly call: (input: {
     readonly toolId: string;
     readonly args?: unknown;
     readonly signal?: AbortSignal | undefined;
-  }) => Effect.Effect<unknown, unknown, McpInvocationContext.McpInvocationContext>;
+  }) => Effect.Effect<
+    unknown,
+    CodeModeBrokerServiceError,
+    McpInvocationContext.McpInvocationContext
+  >;
 }
 
 export type CodeModeExecuteFn = (input: {
@@ -94,10 +111,18 @@ function classifyScriptError(error: unknown): { readonly code: string; readonly 
   };
 }
 
+const isOrchestratorMcpFailure = Schema.is(OrchestratorMcpFailure);
+
+const orchestratorCodeFromClassified = (
+  status: ReturnType<typeof classifyCodeModeCallError>["status"],
+): OrchestratorMcpFailure["code"] =>
+  status === "denied" ? "capability_denied" : "orchestration_error";
+
 function toFailure(toolName: string, error: unknown): OrchestratorMcpFailure {
-  if (error instanceof OrchestratorMcpFailure) return error;
+  if (isOrchestratorMcpFailure(error)) return error;
   const classified = classifyCodeModeCallError(error);
   return new OrchestratorMcpFailure({
+    code: orchestratorCodeFromClassified(classified.status),
     message: `${toolName} failed (${classified.code}): ${classified.message}`,
   });
 }
@@ -146,17 +171,14 @@ export function makeCodeModeHandlers(deps: {
               });
               throw abortedError;
             }
-            const exit = await Effect.runPromiseExit(
+            const exit = await Effect.runPromiseExitWith(services)(
               deps.broker
                 .call({
                   toolId,
                   ...(args === undefined ? {} : { args }),
                   signal: controller.signal,
                 })
-                .pipe(
-                  Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
-                  Effect.provide(services),
-                ),
+                .pipe(Effect.provideService(McpInvocationContext.McpInvocationContext, scope)),
               { signal: controller.signal },
             );
             if (Exit.isSuccess(exit)) {

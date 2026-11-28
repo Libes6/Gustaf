@@ -396,6 +396,10 @@
   "24d802debbab31e0": "{rerun, plural, one {Volvió a ejecutar {rerun} check, {refused} rechazados} other {Volvió a ejecutar {rerun} checks, {refused} rechazados}}",
   "8146ee71f7426683": "{count, plural, one {Revisó {count} pull request} other {Revisó {count} pull requests}}",
   "638678077ba2e050": "{count, plural, one {Intentó revisar {count} pull request} other {Intentó revisar {count} pull requests}}",
+  "f0d98b46fd76a33f": "{count, plural, one {Discovered MCP tools {count} time} other {Discovered MCP tools {count} times}}",
+  "963da0cd8e5a0566": "{count, plural, one {Tried to discover MCP tools {count} time} other {Tried to discover MCP tools {count} times}}",
+  "3bf5dd1d2ca0bdb2": "{count, plural, one {Ran {count} Code Mode script} other {Ran {count} Code Mode scripts}}",
+  "fbd892f4042baec5": "{count, plural, one {Tried to run {count} Code Mode script} other {Tried to run {count} Code Mode scripts}}",
   "420bea546d5f8802": "Hilo copiado",
   "2efb2dd3bf170f67": "No se pudo copiar el hilo",
   "6c03545936b55e0b": "Enlace de la PR copiado",
@@ -1313,6 +1317,8 @@
   "236c40a5bfff326b": "Previsualizar una página HTML",
   "d50c9102ebabaf33": "Renderizar una página HTML",
   "76db419f308fcdd3": "Enviar un mensaje",
+  "56cb33c75330ca7a": "Discover MCP tools",
+  "5d4cd388590b8536": "Run a Code Mode script",
   "82cd930e04e53875": "Terminal {number}",
   "d2146b1dd32ff633": "La entrada de licencia {number} no es un objeto.",
   "5ed82191ac3b6445": "La entrada de licencia {number} tiene una forma no válida.",
@@ -3286,10 +3292,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "en el ordenador que abrió esta página"
-      ]
+      "c": [" ", "en el ordenador que abrió esta página"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3301,10 +3304,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· quien lo ejecute obtiene este acceso"
-      ]
+      "c": [" ", "· quien lo ejecute obtiene este acceso"]
     }
   ],
   "c54cc9c75db9dc58": "Aprueba solo un inicio de sesión que acabes de iniciar.",
@@ -5161,7 +5161,7 @@
   "3647d568e852c86d": "Clientes móviles",
   "943d150a9045394c": "Dispositivos móviles que reciben notificaciones de tus entornos.",
   "fe4e834cd36123fe": "No hay clientes móviles",
-  "3260726e13a6882b": "Instala Gustaf en tu teléfono e inicia sesión en T3 Connect para recibir notificaciones push y Actividades en directo.",
+  "ad4ce0d6282b5c23": "Install Gustaf on your phone and sign in to T3 Connect to get push notifications and Live Activities.",
   "de111af2fe5653a6": "No se pudieron cargar los clientes móviles",
   "5d138bbbce733537": "Ajustes de T3 Connect",
   "ff2d5256c7b57d7f": "Ya no está en tu cuenta de T3 Connect.",
@@ -7689,9 +7689,20 @@
   "dc87902396b8ade4": "Letras, dígitos, '-' o '_'.",
   "251dfec07b7c3612": "Este driver no tiene configuración obligatoria. Puedes añadir la instancia ahora.",
   "08fe32f007e788f1": "Configurar manualmente",
+  "65300794c1edb929": "Bearer token (optional)",
   "84eb2878dc17d3eb": "Clave de gestión",
   "7ac196c1e8175928": "Por defecto, el nombre de host del hub",
+  "0c026221dcd2820b": "Add an HTTP quota source",
   "e3548407052e9e12": "Añadir un hub de CLIProxyAPI",
+  "d185c750156b2121": [
+    "Read quotas from an endpoint on ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "."
+  ],
   "432e85a50e2e7964": [
     "Muestra la cuota de cada cuenta que agrupa el hub, junto a los proveedores en",
     " ",
@@ -7702,9 +7713,12 @@
     },
     ". La clave se queda en ese servidor."
   ],
+  "2324770ba91371ac": "Endpoint URL",
   "556a695b117565ac": "URL del hub",
+  "e4e5b75bba51396c": "Bearer token (optional)",
   "e62cedcbcdbafc75": "Clave de gestión",
   "f1b3d0634ec035cb": "Etiqueta (opcional)",
+  "b35256ca61016104": "Añadir origen",
   "52814dd6f7d0a15c": "Añadir hub",
   "27b770d3402abfa2": "Avanzado",
   "584595dfcadab699": "Ilustración",
@@ -8570,7 +8584,6 @@
   "0c99fa183ed512e8": "{platform} disponible en algunos",
   "e6886a7f77b73a8e": "{platform} no disponible",
   "b0b7610d9860d18d": "No configurado en esta máquina.",
-  "b35256ca61016104": "Añadir origen",
   "3b20ef0670ae4b0b": "Máquina por SSH",
   "121ccffacb6b8c6d": "Simuladores de Expo",
   "130b55a1410a8030": "Pool de Simlock (alfa)",
@@ -9212,7 +9225,7 @@
   "ea34a190b0bd804c": "Los agentes de {target} podrán trabajar también en {source}.",
   "974f8c65e8b5f492": "¿Olvidar {label}? Los agentes de aquí dejan de trabajar allí, y su sesión en {label} también termina si responde.",
   "6cf9e3083b15614f": "{label} no respondió",
-  "34ccbdf619b83be3": "Revoca \"T3 Code · …\" en Compartir y acceso de {label} para cerrar también la sesión allí.",
+  "5eb0763939719dd3": "Revoca la sesión vinculada en Compartir y acceso de {label} para cerrarla también allí.",
   "81c9796bf61b306a": "No se pudo olvidar el vínculo",
   "130e51beb6cf5aad": "Vincular un entorno",
   "122c3e355699e69d": "Así los agentes de aquí podrán iniciar hilos allí, enviarles mensajes y esperarlos. Aparece en Clientes autorizados, en Compartir y acceso de ese entorno, donde se puede revocar.",
@@ -9323,6 +9336,7 @@
   "b6a1bd749ef7d84c": "All agents",
   "1dc3c23f846c855c": "No agents",
   "70f3e91f61a24e9a": "Only {names}",
+  "71c013035d96d5b8": "Code Mode",
   "aadff7ed44abca1b": "{id} project override",
   "1d03070f62148d77": "Inherit (",
   "6f2d0c55ff87dde9": "on",
@@ -9333,6 +9347,10 @@
   "8b4eabdfc58b5fa0": "Edit",
   "5e2e78f645136b26": "Delete MCP server “{name}”?",
   "da49b8271b9dffa0": "Delete",
+  "9814f213fd56990c": "Code Mode (read-only)",
+  "c041bbb1b543f859": "Route GitHub MCP through Gustaf's mcp_discover and mcp_execute instead of passing it directly to the agent.",
+  "f406ffcac6fdfa71": "Enable Code Mode for {id}",
+  "63d690ece6b18a70": "Also configured natively in {sources}. Your provider may still load it directly until turned off there.",
   "f28311fb028b1f3e": "Native copies remain configured in their providers. Gustaf deduplicates matching native servers when starting a session.",
   "9665276c44e023b4": "A server imported from an agent's config goes to that agent only; change it in Edit.",
   "6131328bb7f1ef2a": "A server imported from an agent's config goes to that agent only; change it in the environment's MCP settings.",
@@ -9356,6 +9374,7 @@
   "074be8ecf5e95bb3": "{name} tools",
   "e702e9098cbb3f6c": "The server is not connected, so its tools are unknown. Switched-off tools stay off until you switch them back on here.",
   "bf023fe1ed31784e": "{enabled} of {total} enabled",
+  "7dbe8875d892c4af": "Code Mode enforces switched-off tools on the server for every call across all agents.",
   "4cd5a37ea1a4286e": "{names} no pueden desactivar herramientas individuales y omitirán este servidor mientras haya herramientas desactivadas.",
   "ee15a1353b974a12": "This server has no tools.",
   "543ef9fcaf8aa96f": "Apagado",
@@ -9370,6 +9389,7 @@
   "67b0aa74e38ca261": "HTTP",
   "7153c3ccb68b74d2": "Local (stdio)",
   "e041a12332c1abab": "Arguments (JSON array)",
+  "3b7f37b0cb5055ab": "Expose this GitHub MCP server through mcp_discover and mcp_execute instead of passing it directly to the agent.",
   "feae7386202edd4f": "Selected agents",
   "e17d99dca6d72692": "Select at least one agent. To keep the server from every agent, turn it off instead.",
   "36996e84011eec18": "Environment variables",
@@ -12124,8 +12144,10 @@
       "v": "v"
     }
   ],
-  "f54364b854a07918": "No hay hubs configurados.",
+  "39f64d971ba424b5": "No usage sources configured.",
+  "dbd877abdc2c7c81": "HTTP quota source",
   "4cf6a373a7535324": "{name} · Deshabilitado",
+  "c792e744936dbe1b": "Add HTTP source",
   "1d1e9cda847bd398": "La clave de gestión del hub se elimina de este servidor. Sus cuentas salen de la vista Límites; el hub en sí no se toca. Vuelve a añadirlo con la URL y la clave para recuperarlas.",
   "c9bee4f93481b77a": "Quitar hub",
   "0424112d5a0ecd71": "Automático",
@@ -13428,20 +13450,5 @@
   "27d76249d09eb69f": "Guía de revisión lista",
   "faa3bb26abb39c93": "Falló la guía de revisión",
   "b7df38b7d8792d78": "Abrir guía",
-  "9e91e9a77b664e4e": "No se pudo iniciar una guía de revisión",
-  "f0d98b46fd76a33f": "{count, plural, one {Discovered MCP tools {count} time} other {Discovered MCP tools {count} times}}",
-  "963da0cd8e5a0566": "{count, plural, one {Tried to discover MCP tools {count} time} other {Tried to discover MCP tools {count} times}}",
-  "3bf5dd1d2ca0bdb2": "{count, plural, one {Ran {count} Code Mode script} other {Ran {count} Code Mode scripts}}",
-  "fbd892f4042baec5": "{count, plural, one {Tried to run {count} Code Mode script} other {Tried to run {count} Code Mode scripts}}",
-  "56cb33c75330ca7a": "Discover MCP tools",
-  "5d4cd388590b8536": "Run a Code Mode script",
-  "341c5c730ba00bd5": "≈ {tokens} tokens if the provider does not defer loading; ≈ {all} for {names}, which cannot switch off tools",
-  "71c013035d96d5b8": "Code Mode",
-  "9814f213fd56990c": "Code Mode (read-only)",
-  "c041bbb1b543f859": "Route GitHub MCP through Gustaf's mcp_discover and mcp_execute instead of passing it directly to the agent.",
-  "f406ffcac6fdfa71": "Enable Code Mode for {id}",
-  "63d690ece6b18a70": "Also configured natively in {sources}. Your provider may still load it directly until turned off there.",
-  "7dbe8875d892c4af": "Code Mode enforces switched-off tools on the server for every call across all agents.",
-  "894f0c2cfbda47be": "{names} cannot switch off single tools and will get all of them.",
-  "3b7f37b0cb5055ab": "Expose this GitHub MCP server through mcp_discover and mcp_execute instead of passing it directly to the agent."
+  "9e91e9a77b664e4e": "No se pudo iniciar una guía de revisión"
 }

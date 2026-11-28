@@ -18,6 +18,36 @@ vi.mock(import("./SecretSourceInput"), async (original) => ({
 import { AddUsageLimitSourceDialog } from "./AddUsageLimitSourceDialog";
 
 describe("AddUsageLimitSourceDialog", () => {
+  it("adds an HTTP quota source without a bearer token", async () => {
+    updateSettings.mockClear();
+    await using _screen = await render(
+      <AddUsageLimitSourceDialog
+        open
+        kind="http"
+        onOpenChange={vi.fn()}
+        environmentId={EnvironmentId.make("local")}
+        environmentLabel="This Mac"
+        sources={{}}
+      />,
+    );
+
+    await userEvent.type(
+      page.getByLabelText("Endpoint URL"),
+      "https://quota.example.com/limits{Enter}",
+    );
+
+    expect(updateSettings).toHaveBeenCalledExactlyOnceWith({
+      usageLimitSources: {
+        "http-quota.example.com": {
+          kind: "http",
+          url: "https://quota.example.com/limits",
+          managementKey: "",
+          enabled: true,
+        },
+      },
+    });
+  });
+
   it("adds the hub when Enter is pressed in a field", async () => {
     updateSettings.mockClear();
     const onOpenChange = vi.fn();

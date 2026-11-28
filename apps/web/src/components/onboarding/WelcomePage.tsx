@@ -43,6 +43,7 @@ import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "rea
 import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
 import { MOBILE_APP_URL } from "../../branding";
 import { isElectron } from "../../env";
+import { useCloudLinkReachabilityRefresh } from "../../hooks/useCloudLinkReachabilityRefresh";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { usePersistEnvironmentProviderInstanceMutation } from "../../hooks/useSettings";
 import { useCloudLinkState } from "../../cloud/cloudLinkState";
@@ -1041,12 +1042,6 @@ function PhoneConnectLink({ environmentId }: { readonly environmentId: Environme
   const { openAuthPrompt } = useT3ConnectAuthPrompt();
   const linkState = useCloudLinkState(environmentId);
   const refreshLinkState = useEffectEvent(linkState.refresh);
-  // The server rechecks the tunnel every 30 s; read its latest result while this panel is open.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- 30 s interval that refreshes the cloud link reachability while mounted
-  useEffect(() => {
-    const interval = window.setInterval(() => refreshLinkState(), 30_000);
-    return () => window.clearInterval(interval);
-  }, []);
   const link = linkState.data;
   // The phone reaches this computer through its tunnel; older servers leave that flag out.
   const shared =
@@ -1055,6 +1050,12 @@ function PhoneConnectLink({ environmentId }: { readonly environmentId: Environme
     link.linkRevoked !== true &&
     link.cloudUserId === userId &&
     link.managedTunnelActive !== false;
+  // The server rechecks the tunnel every 30 s; read its latest result while sharing is on.
+  useCloudLinkReachabilityRefresh({
+    refresh: refreshLinkState,
+    enabled: shared,
+    key: `welcome-phone-connect:${environmentId}`,
+  });
   // The server checks the tunnel on its own; until it has, the result is unknown.
   const reachability = shared ? link.reachability?.status : undefined;
   const settingsLink = (label: string) => (

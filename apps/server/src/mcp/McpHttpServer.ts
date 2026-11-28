@@ -62,6 +62,7 @@ import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
 import * as McpToolExposure from "./McpToolExposure.ts";
 import * as McpWebhookTransport from "./McpWebhookTransport.ts";
+import { GUSTAF_APP_BASE_NAME } from "@t3tools/shared/gustafService";
 import { HTML_RENDER_TOOL_NAME } from "@t3tools/shared/htmlRender";
 import { compactT3McpToolOutput } from "@t3tools/shared/toolOutput";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -1621,9 +1622,12 @@ export const layerInProcessMcpServer = McpServer.middleware<{
   { global: true },
 ).pipe(Layer.provideMerge(McpServer.McpServer.layer));
 
+/** MCP `initialize` serverInfo.name for the bundled HTTP transport. */
+export const MCP_HTTP_SERVER_NAME = GUSTAF_APP_BASE_NAME;
+
 export const layerMcpTransport = <RA, RE, RR>(registrations: Layer.Layer<RA, RE, RR>) =>
   McpServer.layerHttp({
-    name: "T3 Code",
+    name: MCP_HTTP_SERVER_NAME,
     version: packageJson.version,
     path: MCP_HTTP_PATH,
     protocols: mcpProtocols,

@@ -64,7 +64,7 @@ describe("mobile MCP settings", () => {
     };
     const local: McpServerConfig = {
       enabled: true,
-      transport: { type: "stdio", command: "node", args: ["server.js"], env: {} },
+      transport: { type: "stdio", command: "node", args: ["server.js"], env: {}, cwd: "thread" },
     };
     expect(mcpCodeModePatch(McpServerId.make("github"), github, true)).toEqual({
       mcpServers: { github: { ...github, codeMode: true } },

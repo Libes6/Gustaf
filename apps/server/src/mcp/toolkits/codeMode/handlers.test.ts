@@ -1,4 +1,4 @@
-import { assert, it } from "@effect/vitest";
+import { assert, expect, it } from "@effect/vitest";
 import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -115,12 +115,12 @@ it.effect("mcp_discover forwards real thread scope and rejects outside clients",
     const deniedOutside = yield* Effect.flip(
       invoke(mcp, "mcp_discover", { query: "workflow" }, outsideClientScope),
     );
-    assert.equal(deniedOutside._tag, "InvalidParams");
+    expect(deniedOutside).toMatchObject({ _tag: "InvalidParams" });
 
     const deniedNoCodeMode = yield* Effect.flip(
       invoke(mcp, "mcp_discover", { query: "workflow" }, threadScope(false)),
     );
-    assert.equal(deniedNoCodeMode._tag, "InvalidParams");
+    expect(deniedNoCodeMode).toMatchObject({ _tag: "InvalidParams" });
     assert.deepEqual(seenThreadIds, ["thread-code-mode"]);
   }),
 );

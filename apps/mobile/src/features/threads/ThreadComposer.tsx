@@ -24,7 +24,7 @@ import {
   hasProviderUsageLimits,
   isUsageLimitsCommand,
 } from "@t3tools/shared/usageLimits";
-import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/native";
+import { StackActions, useNavigation } from "@react-navigation/native";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
@@ -127,6 +127,7 @@ import {
   useThreadSettingsSheetPresentation,
   type NavigationWithFinishTransitioning,
 } from "./use-thread-settings-sheet-presentation";
+import { useThreadSettingsRouteDismissal } from "./useThreadSettingsRouteDismissal";
 
 export const COMPOSER_COLLAPSED_CHROME = 60;
 export const THREAD_COMPOSER_BOTTOM_GUTTER = COMPOSER_BOTTOM_GUTTER;
@@ -617,14 +618,15 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     settingsSheetPresentation.open();
   };
 
-  useFocusEffect(() => {
+  const onSettingsRouteDismissed = useEffectEvent(() => {
     if (!settingsRoutePresentedRef.current) {
       return;
     }
-
     settingsRoutePresentedRef.current = false;
     settingsSheetPresentation.onDismissed();
   });
+
+  useThreadSettingsRouteDismissal(settingsRoutePresentedRef, onSettingsRouteDismissed);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the native stack's finishTransitioning event to restore the keyboard after a sheet dismisses
   useEffect(

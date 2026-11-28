@@ -2067,10 +2067,9 @@ it.effect(
           capabilities: new Set(),
           issuedAt: 1,
         };
-        const scopes = new Map<string, McpInvocationContext.McpInvocationScope>([
+        const scopes = new Map<string, McpInvocationContext.McpThreadInvocationScope>([
           ["codeModeOn", threadScopeFor("codeModeOn")],
           ["codeModeOff", threadScopeFor("codeModeOff")],
-          ["outsideToken", outsideScope],
         ]);
         const codeModeRegistration = McpHttpServer.toolkitRegistration(
           CodeModeToolkit,
@@ -2090,6 +2089,16 @@ it.effect(
           Layer.provide(
             Layer.mock(McpSessionRegistry.McpSessionRegistry)({
               resolve: (token) => Effect.succeed(scopes.get(token)),
+            }),
+          ),
+          Layer.provide(
+            Layer.succeed(McpHttpServer.McpClientAuthenticator, {
+              authenticate: (request) =>
+                Effect.succeed(
+                  request.headers.authorization === "Bearer outsideToken"
+                    ? outsideScope
+                    : undefined,
+                ),
             }),
           ),
           Layer.provide(

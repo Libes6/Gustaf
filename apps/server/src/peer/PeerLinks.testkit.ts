@@ -34,6 +34,8 @@ import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as RelayPeerTransport from "../relay/RelayPeerTransport.ts";
 import * as PeerHttp from "./http.ts";
+import { isLinkClientSessionLabel } from "@t3tools/shared/gustafService";
+
 import * as PeerClientPairing from "./PeerClientPairing.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -189,7 +191,12 @@ export const servePeer = <E, R, E2 = never, R2 = never>(
         .listSessions()
         .pipe(
           Effect.map((sessions) =>
-            sessions.filter((session) => session.client.label?.startsWith("T3 Code · ")),
+            sessions.filter(
+              (session) =>
+                session.client.label !== undefined &&
+                session.client.label !== null &&
+                isLinkClientSessionLabel(session.client.label),
+            ),
           ),
         ),
     };

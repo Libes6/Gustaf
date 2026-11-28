@@ -179,9 +179,14 @@ describe("SettingsMcpRouteScreen", () => {
     act(() => root.render(<SettingsMcpRouteScreen />));
 
     const switches = [...container.querySelectorAll<HTMLButtonElement>('[role="switch"]')];
-    expect(switches.map((el) => el.textContent)).toEqual(["Local Tools", "context7"]);
+    expect(switches.map((el) => el.textContent)).toEqual([
+      "Local Tools",
+      "context7",
+      "Code Mode (read-only)",
+    ]);
     expect(switches[0]!.disabled).toBe(true);
     expect(switches[1]!.disabled).toBe(true);
+    expect(switches[2]!.disabled).toBe(true);
 
     expect(container.textContent).toContain("Local (stdio) · npx · Only Codex");
     expect(container.textContent).toContain(
@@ -311,7 +316,7 @@ describe("SettingsMcpRouteScreen", () => {
     },
   );
 
-  it("shows and toggles Code Mode only for supported GitHub HTTP MCP servers", async () => {
+  it("shows and toggles Code Mode for HTTP MCP servers", async () => {
     mocks.targets = [
       environment({
         mcpServers: {
@@ -336,6 +341,7 @@ describe("SettingsMcpRouteScreen", () => {
       "GitHub",
       "Code Mode (read-only)",
       "Docs",
+      "Code Mode (read-only)",
     ]);
 
     await act(async () => {

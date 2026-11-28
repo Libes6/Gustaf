@@ -1,9 +1,11 @@
-import quickJsVariant from "@jitl/quickjs-singlefile-cjs-release-sync";
+// @effect-diagnostics globalDate:off globalTimers:off -- QuickJS deadlines and host timers run outside the Effect runtime.
+import quickJsVariantImport from "@jitl/quickjs-singlefile-cjs-release-sync";
 import {
   newQuickJSWASMModuleFromVariant,
   type QuickJSContext,
   type QuickJSDeferredPromise,
   type QuickJSHandle,
+  type QuickJSSyncVariant,
   type QuickJSRuntime,
   type QuickJSWASMModule,
 } from "quickjs-emscripten-core";
@@ -17,6 +19,8 @@ const DEFAULT_MAX_HOST_CALLS = 60;
 const DEFAULT_MAX_RESULT_BYTES = 64 * 1024;
 
 let modulePromise: Promise<QuickJSWASMModule> | null = null;
+
+const quickJsVariant = quickJsVariantImport as unknown as QuickJSSyncVariant;
 
 function loadQuickJsModule(): Promise<QuickJSWASMModule> {
   modulePromise ??= newQuickJSWASMModuleFromVariant(quickJsVariant).catch((error) => {

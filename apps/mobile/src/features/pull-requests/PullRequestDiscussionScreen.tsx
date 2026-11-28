@@ -6,7 +6,7 @@ import {
 } from "@t3tools/shared/pullRequestAnchor";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { useAtomRefresh } from "@effect/atom-react";
-import { useFocusEffect, useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
   type AtomCommandResult,
   squashAtomCommandFailure,
@@ -14,7 +14,7 @@ import {
 import { AsyncResult } from "effect/reactivity";
 import { pullRequestConversationThreads, type PullRequestThreadComment } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react-native";
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { ScrollView, View, type ScrollViewInstance } from "react-native";
 import { KeyboardAvoidingView, useKeyboardState } from "react-native-keyboard-controller";
 import { NativeScrollViewMarker as ScrollViewMarker } from "../../native/NativeScrollViewMarker";
@@ -36,6 +36,7 @@ import { pullRequestReviewKey } from "./pullRequestReviewDrafts";
 import { PullRequestCompletionSuggestions } from "./PullRequestCompletionSuggestions";
 import { usePullRequestCompletions } from "./usePullRequestCompletions";
 import { m } from "../../i18n/messages";
+import { useClearStaleExtraOnFocus } from "./useClearStaleExtraOnFocus";
 
 export function PullRequestDiscussionScreen({
   route,
@@ -89,12 +90,12 @@ function Discussion({ params }: { params: PullRequestParams & { readonly discuss
   // Replies from "Load more" live only here, outside the activity an edit refreshes. After one
   // is edited, drop the loaded pages so the next load reads the new body instead of the old one.
   const extraEdited = useRef(false);
-  useFocusEffect(() => {
-    if (!extraEdited.current) return;
+  const clearLoadedExtra = useCallback(() => {
     extraEdited.current = false;
     setExtra([]);
     setCursor(undefined);
-  });
+  }, []);
+  useClearStaleExtraOnFocus(extraEdited, clearLoadedExtra);
   const operation = async (run: () => Promise<AtomCommandResult<unknown, unknown> | undefined>) => {
     if (pending.current) return;
     pending.current = true;

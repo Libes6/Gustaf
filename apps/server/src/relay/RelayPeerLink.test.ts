@@ -135,7 +135,7 @@ it.live(
       expect(yield* a.links.relayAttempts).toEqual([]);
       // The link shows in Box's Connections like any other, where it can be revoked.
       expect((yield* b.peer.linkedSessions).map((session) => session.client.label)).toEqual([
-        "T3 Code · Mac",
+        "Gustaf · Mac",
       ]);
       expect((yield* a.links.relayMachines).machines[0]?.linkedEnvironmentId).toBe(
         box.environmentId,

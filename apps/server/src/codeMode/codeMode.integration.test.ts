@@ -3,6 +3,7 @@ import {
   EnvironmentId,
   McpServerId,
   ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
   ThreadId,
   type McpServerConfig,
@@ -42,10 +43,11 @@ const githubServerConfig: McpServerConfig = {
   transport: {
     type: "http",
     url: "https://api.githubcopilot.com/mcp/",
+    headers: {},
   },
   enabled: true,
   codeMode: true,
-  providers: ["codex"],
+  providers: [ProviderDriverKind.make("codex")],
 };
 
 const threadScope: McpInvocationContext.McpInvocationScope = {

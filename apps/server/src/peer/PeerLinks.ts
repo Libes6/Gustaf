@@ -38,6 +38,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
+import { linkClientSessionLabel } from "@t3tools/shared/gustafService";
 import { isLocalLoopbackHost, isTailnetHost } from "@t3tools/shared/hostClassification";
 import { relayHostFromUrl, relayVirtualBaseUrl } from "@t3tools/shared/relayTunnelClient";
 
@@ -95,7 +96,6 @@ export interface ResolvedPeerLink {
 }
 
 /** What a link's session is called in the peer's Connections, before this environment's label. */
-export const LINK_CLIENT_NAME_PREFIX = "T3 Code · ";
 
 export const LINKED_ENVIRONMENTS_OFF =
   "Linked environments is off on this machine. Turn it on in Settings → Labs.";
@@ -594,7 +594,7 @@ const make = Effect.gen(function* () {
         message: `${peer.label} runs a Gustaf version that cannot keep a linked agent's limits. Update it, then link again.`,
       });
     }
-    const issued = yield* signIn(primary, input, `${LINK_CLIENT_NAME_PREFIX}${self.label}`);
+    const issued = yield* signIn(primary, input, linkClientSessionLabel(self.label));
     const now = yield* DateTime.now;
     const linked: PeerLink = {
       environmentId: peer.environmentId,

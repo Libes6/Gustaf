@@ -396,6 +396,10 @@
   "24d802debbab31e0": "{rerun, plural, other {{rerun} 件のチェックを再実行し、{refused} 件は拒否されました}}",
   "8146ee71f7426683": "{count, plural, other {{count} 件のプルリクエストをレビューしました}}",
   "638678077ba2e050": "{count, plural, other {{count} 件のプルリクエストのレビューを試みました}}",
+  "f0d98b46fd76a33f": "{count, plural, one {Discovered MCP tools {count} time} other {Discovered MCP tools {count} times}}",
+  "963da0cd8e5a0566": "{count, plural, one {Tried to discover MCP tools {count} time} other {Tried to discover MCP tools {count} times}}",
+  "3bf5dd1d2ca0bdb2": "{count, plural, one {Ran {count} Code Mode script} other {Ran {count} Code Mode scripts}}",
+  "fbd892f4042baec5": "{count, plural, one {Tried to run {count} Code Mode script} other {Tried to run {count} Code Mode scripts}}",
   "420bea546d5f8802": "スレッドをコピーしました",
   "2efb2dd3bf170f67": "スレッドをコピーできませんでした",
   "6c03545936b55e0b": "PR のリンクをコピーしました",
@@ -1313,6 +1317,8 @@
   "236c40a5bfff326b": "HTML ページをプレビュー",
   "d50c9102ebabaf33": "HTML ページをレンダリング",
   "76db419f308fcdd3": "メッセージを送信",
+  "56cb33c75330ca7a": "Discover MCP tools",
+  "5d4cd388590b8536": "Run a Code Mode script",
   "82cd930e04e53875": "ターミナル {number}",
   "d2146b1dd32ff633": "ライセンスのエントリ {number} がオブジェクトではありません。",
   "5ed82191ac3b6445": "ライセンスのエントリ {number} の形式が無効です。",
@@ -3284,10 +3290,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "(このページを開いたコンピューター上)"
-      ]
+      "c": [" ", "(このページを開いたコンピューター上)"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3299,10 +3302,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· 実行した人にこのアクセス権が付与されます"
-      ]
+      "c": [" ", "· 実行した人にこのアクセス権が付与されます"]
     }
   ],
   "c54cc9c75db9dc58": "自分で開始したばかりのサインインだけを承認してください。",
@@ -5151,7 +5151,7 @@
   "3647d568e852c86d": "モバイルクライアント",
   "943d150a9045394c": "環境から通知を受け取るモバイルデバイスです。",
   "fe4e834cd36123fe": "モバイルクライアントはありません",
-  "3260726e13a6882b": "プッシュ通知とライブアクティビティを受け取るには、スマートフォンに Gustaf をインストールして T3 Connect にサインインしてください。",
+  "ad4ce0d6282b5c23": "Install Gustaf on your phone and sign in to T3 Connect to get push notifications and Live Activities.",
   "de111af2fe5653a6": "モバイルクライアントを読み込めませんでした",
   "5d138bbbce733537": "T3 Connect の設定",
   "ff2d5256c7b57d7f": "T3 Connect アカウントにはもう登録されていません。",
@@ -7655,9 +7655,20 @@
   "dc87902396b8ade4": "英字、数字、'-'、'_'。",
   "251dfec07b7c3612": "このドライバーに必須の構成はありません。今すぐインスタンスを追加できます。",
   "08fe32f007e788f1": "手動で構成",
+  "65300794c1edb929": "Bearer token (optional)",
   "84eb2878dc17d3eb": "管理キー",
   "7ac196c1e8175928": "デフォルトはハブのホスト名です",
+  "0c026221dcd2820b": "Add an HTTP quota source",
   "e3548407052e9e12": "CLIProxyAPI ハブを追加",
+  "d185c750156b2121": [
+    "Read quotas from an endpoint on ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "."
+  ],
   "432e85a50e2e7964": [
     "ハブがまとめているすべてのアカウントのクォータを、",
     " ",
@@ -7668,9 +7679,12 @@
     },
     " のプロバイダーの横に表示します。キーはそのサーバーに保存されます。"
   ],
+  "2324770ba91371ac": "Endpoint URL",
   "556a695b117565ac": "ハブの URL",
+  "e4e5b75bba51396c": "Bearer token (optional)",
   "e62cedcbcdbafc75": "管理キー",
   "f1b3d0634ec035cb": "ラベル (省略可)",
+  "b35256ca61016104": "ソースを追加",
   "52814dd6f7d0a15c": "ハブを追加",
   "27b770d3402abfa2": "詳細設定",
   "584595dfcadab699": "アートワーク",
@@ -8529,7 +8543,6 @@
   "0c99fa183ed512e8": "{platform} は一部で利用可能",
   "e6886a7f77b73a8e": "{platform} は利用不可",
   "b0b7610d9860d18d": "このマシンでは未設定です。",
-  "b35256ca61016104": "ソースを追加",
   "3b20ef0670ae4b0b": "SSH 経由のマシン",
   "121ccffacb6b8c6d": "Expo Simulators",
   "130b55a1410a8030": "Simlock プール (アルファ版)",
@@ -9170,7 +9183,7 @@
   "ea34a190b0bd804c": "{target} のエージェントも {source} で作業できるようになります。",
   "974f8c65e8b5f492": "{label} を削除しますか？ここのエージェントはそこで作業できなくなり、{label} が応答すればそこでのセッションも終了します。",
   "6cf9e3083b15614f": "{label} が応答しませんでした",
-  "34ccbdf619b83be3": "そこでのセッションも終了するには、{label} の「共有とアクセス」で \"T3 Code · …\" を取り消してください。",
+  "5eb0763939719dd3": "そこでのセッションも終了するには、{label} の「共有とアクセス」でリンク済みのセッションを取り消してください。",
   "81c9796bf61b306a": "リンクを削除できませんでした",
   "130e51beb6cf5aad": "環境をリンク",
   "122c3e355699e69d": "これで、ここのエージェントがそこでスレッドを起動し、メッセージを送り、完了を待てるようになります。リンクはその環境の「共有とアクセス」の「承認済みクライアント」に表示され、そこで取り消せます。",
@@ -9281,6 +9294,7 @@
   "b6a1bd749ef7d84c": "All agents",
   "1dc3c23f846c855c": "No agents",
   "70f3e91f61a24e9a": "Only {names}",
+  "71c013035d96d5b8": "Code Mode",
   "aadff7ed44abca1b": "{id} project override",
   "1d03070f62148d77": "Inherit (",
   "6f2d0c55ff87dde9": "on",
@@ -9291,6 +9305,10 @@
   "8b4eabdfc58b5fa0": "Edit",
   "5e2e78f645136b26": "Delete MCP server “{name}”?",
   "da49b8271b9dffa0": "Delete",
+  "9814f213fd56990c": "Code Mode (read-only)",
+  "c041bbb1b543f859": "Route GitHub MCP through Gustaf's mcp_discover and mcp_execute instead of passing it directly to the agent.",
+  "f406ffcac6fdfa71": "Enable Code Mode for {id}",
+  "63d690ece6b18a70": "Also configured natively in {sources}. Your provider may still load it directly until turned off there.",
   "f28311fb028b1f3e": "Native copies remain configured in their providers. Gustaf deduplicates matching native servers when starting a session.",
   "9665276c44e023b4": "A server imported from an agent's config goes to that agent only; change it in Edit.",
   "6131328bb7f1ef2a": "A server imported from an agent's config goes to that agent only; change it in the environment's MCP settings.",
@@ -9314,6 +9332,7 @@
   "074be8ecf5e95bb3": "{name} tools",
   "e702e9098cbb3f6c": "The server is not connected, so its tools are unknown. Switched-off tools stay off until you switch them back on here.",
   "bf023fe1ed31784e": "{enabled} of {total} enabled",
+  "7dbe8875d892c4af": "Code Mode enforces switched-off tools on the server for every call across all agents.",
   "4cd5a37ea1a4286e": "{names}は個別のツールを無効にできないため、無効なツールがある間はこのサーバーをスキップします。",
   "ee15a1353b974a12": "This server has no tools.",
   "543ef9fcaf8aa96f": "オフ",
@@ -9328,6 +9347,7 @@
   "67b0aa74e38ca261": "HTTP",
   "7153c3ccb68b74d2": "Local (stdio)",
   "e041a12332c1abab": "Arguments (JSON array)",
+  "3b7f37b0cb5055ab": "Expose this GitHub MCP server through mcp_discover and mcp_execute instead of passing it directly to the agent.",
   "feae7386202edd4f": "Selected agents",
   "e17d99dca6d72692": "Select at least one agent. To keep the server from every agent, turn it off instead.",
   "36996e84011eec18": "Environment variables",
@@ -12080,8 +12100,10 @@
     },
     " に切り替え"
   ],
-  "f54364b854a07918": "ハブが設定されていません。",
+  "39f64d971ba424b5": "No usage sources configured.",
+  "dbd877abdc2c7c81": "HTTP quota source",
   "4cf6a373a7535324": "{name} · 無効",
+  "c792e744936dbe1b": "Add HTTP source",
   "1d1e9cda847bd398": "ハブの管理キーはこのサーバーから削除されます。そのアカウントは「上限」ビューから消えますが、ハブ自体には影響しません。元に戻すには、URL とキーで再度追加してください。",
   "c9bee4f93481b77a": "ハブを削除",
   "0424112d5a0ecd71": "自動",
@@ -13374,20 +13396,5 @@
   "27d76249d09eb69f": "レビューガイドの準備ができました",
   "faa3bb26abb39c93": "レビューガイドの作成に失敗しました",
   "b7df38b7d8792d78": "ガイドを開く",
-  "9e91e9a77b664e4e": "レビューガイドを開始できませんでした",
-  "f0d98b46fd76a33f": "{count, plural, one {Discovered MCP tools {count} time} other {Discovered MCP tools {count} times}}",
-  "963da0cd8e5a0566": "{count, plural, one {Tried to discover MCP tools {count} time} other {Tried to discover MCP tools {count} times}}",
-  "3bf5dd1d2ca0bdb2": "{count, plural, one {Ran {count} Code Mode script} other {Ran {count} Code Mode scripts}}",
-  "fbd892f4042baec5": "{count, plural, one {Tried to run {count} Code Mode script} other {Tried to run {count} Code Mode scripts}}",
-  "56cb33c75330ca7a": "Discover MCP tools",
-  "5d4cd388590b8536": "Run a Code Mode script",
-  "341c5c730ba00bd5": "≈ {tokens} tokens if the provider does not defer loading; ≈ {all} for {names}, which cannot switch off tools",
-  "71c013035d96d5b8": "Code Mode",
-  "9814f213fd56990c": "Code Mode (read-only)",
-  "c041bbb1b543f859": "Route GitHub MCP through Gustaf's mcp_discover and mcp_execute instead of passing it directly to the agent.",
-  "f406ffcac6fdfa71": "Enable Code Mode for {id}",
-  "63d690ece6b18a70": "Also configured natively in {sources}. Your provider may still load it directly until turned off there.",
-  "7dbe8875d892c4af": "Code Mode enforces switched-off tools on the server for every call across all agents.",
-  "894f0c2cfbda47be": "{names} cannot switch off single tools and will get all of them.",
-  "3b7f37b0cb5055ab": "Expose this GitHub MCP server through mcp_discover and mcp_execute instead of passing it directly to the agent."
+  "9e91e9a77b664e4e": "レビューガイドを開始できませんでした"
 }
