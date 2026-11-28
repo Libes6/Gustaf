@@ -1,5 +1,7 @@
 import {
+  isMcpCodeModeActive,
   PROVIDER_DISPLAY_NAMES,
+  supportsMcpCodeMode,
   type McpServerConfig,
   type McpServerId,
   type ServerSettingsPatch,
@@ -14,6 +16,26 @@ export function mcpEnabledPatch(
   enabled: boolean,
 ): ServerSettingsPatch {
   return { mcpServers: { [id]: { ...server, enabled } } };
+}
+
+export function mcpCodeModePatch(
+  id: McpServerId,
+  server: McpServerConfig,
+  codeMode: boolean,
+): ServerSettingsPatch {
+  const { codeMode: _previous, ...rest } = server;
+  return {
+    mcpServers: {
+      [id]: codeMode && supportsMcpCodeMode(server) ? { ...rest, codeMode: true } : rest,
+    },
+  };
+}
+
+export function mcpServerCodeModeLabel(
+  server: McpServerConfig,
+  resolve: MessageResolver = m,
+): string | null {
+  return isMcpCodeModeActive(server) ? resolve(msg("Code Mode")) : null;
 }
 
 /** Which agents get the server: absent means every agent. */

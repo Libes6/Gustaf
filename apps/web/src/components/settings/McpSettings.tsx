@@ -1,7 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  isMcpCodeModeActive,
   McpServerConfig,
   McpServerId,
+  supportsMcpCodeMode,
   type EnvironmentId,
   type McpImportableServer,
   type McpServerStatus,
@@ -56,8 +58,10 @@ import {
   mcpStatusKey,
   mcpToolFilterUnsupported,
   mcpToolGroupMode,
+  nativeDuplicatesForCodeMode,
   recordMcpStatuses,
   setMcpToolsEnabled,
+  withCodeMode,
   withDisabledTools,
   type McpCheckedStatuses,
   type McpToolGroupMode,
@@ -383,7 +387,27 @@ function McpEnvironmentSettings({
   const [paste, setPaste] = useState<string | null>(null);
   const [importedIds, setImportedIds] = useState<readonly McpServerId[]>([]);
   const [imports, setImports] = useState<readonly McpImportableServer[] | null>(null);
+  const [nativeServers, setNativeServers] = useState<readonly McpImportableServer[] | null>(null);
   const [toolsFor, setToolsFor] = useState<McpServerId | null>(null);
+  const hasCodeModeServer = Object.values(settings.mcpServers).some((config) =>
+    isMcpCodeModeActive(config),
+  );
+  const loadNativeDuplicates = useEffectEvent(
+    (envId: EnvironmentId, dir: string | undefined, isCurrent: () => boolean) => {
+      void list({ environmentId: envId, input: dir ? { projectDir: dir } : {} }).then((result) => {
+        if (isCurrent() && result._tag === "Success") setNativeServers(result.value.servers);
+      });
+    },
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Native CLI configs live on the host; read them when a Code Mode server is active to flag duplicates.
+  useEffect(() => {
+    if (!canEdit || !hasCodeModeServer) return;
+    let current = true;
+    loadNativeDuplicates(environmentId, projectDir, () => current);
+    return () => {
+      current = false;
+    };
+  }, [canEdit, environmentId, hasCodeModeServer, projectDir]);
   const installedDrivers = (useEnvironmentProviders().get(environmentId) ?? [])
     .filter((provider) => provider.installed)
     .map((provider) => provider.driver);
@@ -512,122 +536,161 @@ function McpEnvironmentSettings({
           </div>
         )}
         {(Object.entries(settings.mcpServers) as [McpServerId, McpServerConfig][]).map(
-          ([id, config]) => (
-            <SettingsRow
-              key={id}
-              title={config.name ?? id}
-              description={`${id} · ${config.transport.type} · ${config.transport.type === "stdio" ? [config.transport.command, ...config.transport.args].join(" ") : config.transport.url} · ${
-                config.providers === undefined
-                  ? gt("All agents")
-                  : config.providers.length === 0
-                    ? gt("No agents")
-                    : gt("Only {names}", { names: config.providers.map(driverName).join(", ") })
-              }`}
-              status={statusLine(id)}
-              control={
-                <div className="flex items-center gap-2">
-                  {signInControl(id)}
-                  {projectIds.length ? (
-                    <Select
-                      aria-label={gt("{id} project override", { id })}
-                      disabled={
-                        !canEdit || busy || (config.transport.type === "stdio" && !localAllowed)
-                      }
-                      value={
-                        settings.projectSettingsOverrides[projectIds[0]!]?.mcpServers?.[id]
-                          ?.enabled === undefined
-                          ? "inherit"
-                          : settings.projectSettingsOverrides[projectIds[0]!]?.mcpServers?.[id]
-                                ?.enabled
-                            ? "on"
-                            : "off"
-                      }
-                      onValueChange={(value) => {
-                        if (value === null) return;
-                        const enabled = value === "inherit" ? {} : { enabled: value === "on" };
-                        void save({
-                          projectSettingsOverrides: Object.fromEntries(
-                            projectIds.map((pid) => [
-                              pid,
-                              {
-                                ...settings.projectSettingsOverrides[pid],
-                                mcpServers: {
-                                  ...settings.projectSettingsOverrides[pid]?.mcpServers,
-                                  [id]: enabled,
-                                },
-                              },
-                            ]),
-                          ),
-                        });
-                      }}
-                    >
-                      <SelectTrigger size="sm">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectPopup>
-                        <SelectItem value="inherit">
-                          {gt("Inherit (")}
-                          {config.enabled ? gt("on") : gt("off")})
-                        </SelectItem>
-                        <SelectItem value="on">{gt("On")}</SelectItem>
-                        <SelectItem value="off">{gt("Off")}</SelectItem>
-                      </SelectPopup>
-                    </Select>
-                  ) : (
-                    <>
-                      {(currentStatus(id)?.status === "connected" ||
-                        (config.disabledTools?.length ?? 0) > 0) && (
-                        <Button
-                          size="xs"
-                          variant="outline"
-                          disabled={!canEdit}
-                          onClick={() => setToolsFor(id)}
-                        >
-                          {gt("Tools")}
-                        </Button>
-                      )}
-                      <Switch
-                        aria-label={gt("Enable {id}", { id })}
-                        checked={config.enabled}
+          ([id, config]) => {
+            const codeModeSupported = supportsMcpCodeMode(config);
+            const codeModeOn = isMcpCodeModeActive(config);
+            const codeModeDuplicates = nativeDuplicatesForCodeMode(config, nativeServers);
+            return (
+              <SettingsRow
+                key={id}
+                title={config.name ?? id}
+                description={`${id} · ${config.transport.type} · ${config.transport.type === "stdio" ? [config.transport.command, ...config.transport.args].join(" ") : config.transport.url} · ${
+                  config.providers === undefined
+                    ? gt("All agents")
+                    : config.providers.length === 0
+                      ? gt("No agents")
+                      : gt("Only {names}", { names: config.providers.map(driverName).join(", ") })
+                }${codeModeOn ? ` · ${gt("Code Mode")}` : ""}`}
+                status={statusLine(id)}
+                control={
+                  <div className="flex items-center gap-2">
+                    {signInControl(id)}
+                    {projectIds.length ? (
+                      <Select
+                        aria-label={gt("{id} project override", { id })}
                         disabled={
                           !canEdit || busy || (config.transport.type === "stdio" && !localAllowed)
                         }
-                        onCheckedChange={(enabled) => {
-                          void save({ mcpServers: { [id]: { ...config, enabled } } });
+                        value={
+                          settings.projectSettingsOverrides[projectIds[0]!]?.mcpServers?.[id]
+                            ?.enabled === undefined
+                            ? "inherit"
+                            : settings.projectSettingsOverrides[projectIds[0]!]?.mcpServers?.[id]
+                                  ?.enabled
+                              ? "on"
+                              : "off"
+                        }
+                        onValueChange={(value) => {
+                          if (value === null) return;
+                          const enabled = value === "inherit" ? {} : { enabled: value === "on" };
+                          void save({
+                            projectSettingsOverrides: Object.fromEntries(
+                              projectIds.map((pid) => [
+                                pid,
+                                {
+                                  ...settings.projectSettingsOverrides[pid],
+                                  mcpServers: {
+                                    ...settings.projectSettingsOverrides[pid]?.mcpServers,
+                                    [id]: enabled,
+                                  },
+                                },
+                              ]),
+                            ),
+                          });
                         }}
-                      />
-                      <Button
-                        size="xs"
-                        variant="outline"
-                        disabled={!canEdit || busy}
-                        onClick={() => setEditing({ id, config })}
                       >
-                        {gt("Edit")}
-                      </Button>
-                      <Button
-                        size="xs"
-                        variant="ghost"
-                        disabled={!canEdit || busy}
-                        onClick={async () => {
-                          if (
-                            await ensureLocalApi().dialogs.confirm(
-                              gt("Delete MCP server “{name}”?", { name: config.name ?? id }),
-                              { variant: "destructive" },
+                        <SelectTrigger size="sm">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectPopup>
+                          <SelectItem value="inherit">
+                            {gt("Inherit (")}
+                            {config.enabled ? gt("on") : gt("off")})
+                          </SelectItem>
+                          <SelectItem value="on">{gt("On")}</SelectItem>
+                          <SelectItem value="off">{gt("Off")}</SelectItem>
+                        </SelectPopup>
+                      </Select>
+                    ) : (
+                      <>
+                        {(currentStatus(id)?.status === "connected" ||
+                          (config.disabledTools?.length ?? 0) > 0) && (
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            disabled={!canEdit}
+                            onClick={() => setToolsFor(id)}
+                          >
+                            {gt("Tools")}
+                          </Button>
+                        )}
+                        <Switch
+                          aria-label={gt("Enable {id}", { id })}
+                          checked={config.enabled}
+                          disabled={
+                            !canEdit || busy || (config.transport.type === "stdio" && !localAllowed)
+                          }
+                          onCheckedChange={(enabled) => {
+                            void save({ mcpServers: { [id]: { ...config, enabled } } });
+                          }}
+                        />
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          disabled={!canEdit || busy}
+                          onClick={() => setEditing({ id, config })}
+                        >
+                          {gt("Edit")}
+                        </Button>
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          disabled={!canEdit || busy}
+                          onClick={async () => {
+                            if (
+                              await ensureLocalApi().dialogs.confirm(
+                                gt("Delete MCP server “{name}”?", { name: config.name ?? id }),
+                                { variant: "destructive" },
+                              )
                             )
-                          )
-                            void save({ mcpServers: { [id]: null } });
-                        }}
-                      >
-                        {gt("Delete")}
-                      </Button>
-                    </>
-                  )}
-                </div>
-              }
-            >
-              {signInPrompt(id)}
-            </SettingsRow>
-          ),
+                              void save({ mcpServers: { [id]: null } });
+                          }}
+                        >
+                          {gt("Delete")}
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                }
+              >
+                {projectIds.length === 0 && codeModeSupported && (
+                  <div className="flex items-center justify-between gap-3 border-t border-border/50 px-4 py-2.5">
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-foreground">
+                        {gt("Code Mode (read-only)")}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {gt(
+                          "Route GitHub MCP through Gustaf's mcp_discover and mcp_execute instead of passing it directly to the agent.",
+                        )}
+                      </p>
+                    </div>
+                    <Switch
+                      aria-label={gt("Enable Code Mode for {id}", { id })}
+                      checked={codeModeOn}
+                      disabled={!canEdit || busy}
+                      onCheckedChange={(enabled) => {
+                        void save({ mcpServers: { [id]: withCodeMode(config, enabled) } });
+                      }}
+                    />
+                  </div>
+                )}
+                {codeModeOn && codeModeDuplicates.length > 0 && (
+                  <p role="status" className="px-4 pb-3 text-xs text-warning">
+                    {gt(
+                      "Also configured natively in {sources}. Your provider may still load it directly until turned off there.",
+                      {
+                        sources: [...new Set(codeModeDuplicates.map((entry) => entry.source))].join(
+                          ", ",
+                        ),
+                      },
+                    )}
+                  </p>
+                )}
+                {signInPrompt(id)}
+              </SettingsRow>
+            );
+          },
         )}
       </SettingsSection>
       <McpEffectivePreview
@@ -1042,15 +1105,23 @@ function McpToolsDialog({
         </DialogHeader>
         <DialogPanel>
           <div className="grid gap-3">
-            {unsupported.length > 0 && (
+            {isMcpCodeModeActive(config) ? (
               <p role="note" className="text-sm text-muted-foreground">
                 {gt(
-                  "{names} cannot switch off single tools and will skip this server while tools are disabled.",
-                  {
-                    names: unsupported.map(driverName).join(", "),
-                  },
+                  "Code Mode enforces switched-off tools on the server for every call across all agents.",
                 )}
               </p>
+            ) : (
+              unsupported.length > 0 && (
+                <p role="note" className="text-sm text-muted-foreground">
+                  {gt(
+                    "{names} cannot switch off single tools and will skip this server while tools are disabled.",
+                    {
+                      names: unsupported.map(driverName).join(", "),
+                    },
+                  )}
+                </p>
+              )
             )}
             {tools !== undefined && names.length === 0 && (
               <p className="text-sm text-muted-foreground">{gt("This server has no tools.")}</p>
@@ -1146,6 +1217,10 @@ function McpEditor({
   const [agents, setAgents] = useState<readonly ProviderDriverKind[] | null>(
     editing.config?.providers ?? null,
   );
+  const [codeMode, setCodeMode] = useState(isMcpCodeModeActive(editing.config));
+  const codeModeSupported =
+    type === "http" &&
+    supportsMcpCodeMode({ transport: { type: "http", url: address.trim(), headers: {} } });
   const installedDrivers = (useEnvironmentProviders().get(environmentId) ?? [])
     .filter((provider) => provider.installed)
     .map((provider) => provider.driver);
@@ -1174,21 +1249,25 @@ function McpEditor({
         return;
       }
       const secrets = Object.fromEntries(rows.map((r) => [r.key, r.draft || r.value]));
-      const { providers: _providers, ...previous } = editing.config ?? {};
+      const { providers: _providers, codeMode: _codeMode, ...previous } = editing.config ?? {};
+      const nextTransport =
+        type === "stdio"
+          ? ({ type, command: address, args: JSON.parse(args), cwd, env: secrets } as const)
+          : ({
+              ...(editing.config?.transport.type === "http" ? editing.config.transport : {}),
+              type,
+              url: address,
+              headers: secrets,
+            } as const);
       config = decodeMcpConfig({
         ...previous,
         ...(agents === null ? {} : { providers: agents }),
+        ...(codeMode && supportsMcpCodeMode({ transport: nextTransport })
+          ? { codeMode: true }
+          : {}),
         name: name.trim() || id,
         enabled: editing.config?.enabled ?? false,
-        transport:
-          type === "stdio"
-            ? { type, command: address, args: JSON.parse(args), cwd, env: secrets }
-            : {
-                ...(editing.config?.transport.type === "http" ? editing.config.transport : {}),
-                type,
-                url: address,
-                headers: secrets,
-              },
+        transport: nextTransport,
       });
     } catch {
       setError(
@@ -1279,6 +1358,23 @@ function McpEditor({
                   placeholder='["-y", "@example/mcp-server"]'
                 />
               </div>
+            )}
+            {codeModeSupported && (
+              <label className="flex cursor-pointer items-start gap-2 text-sm">
+                <Checkbox
+                  checked={codeMode}
+                  disabled={busy}
+                  onCheckedChange={(checked) => setCodeMode(checked === true)}
+                />
+                <span className="grid gap-0.5">
+                  <span className="font-medium">{gt("Code Mode (read-only)")}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {gt(
+                      "Expose this GitHub MCP server through mcp_discover and mcp_execute instead of passing it directly to the agent.",
+                    )}
+                  </span>
+                </span>
+              </label>
             )}
             <div className="grid gap-2">
               <Label htmlFor="mcp-agents">{gt("Agents")}</Label>

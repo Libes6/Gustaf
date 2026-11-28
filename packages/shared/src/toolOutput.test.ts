@@ -48,6 +48,49 @@ describe("compactDynamicToolOutput", () => {
       compactT3McpToolOutput("t3-code.preview_recording_stop", { isError: true, id: "ignored" }),
     ).toEqual({ isError: true });
     expect(compactT3McpToolOutput("other.send_to_user", output)).toBeUndefined();
+    expect(
+      compactT3McpToolOutput("t3-code.mcp_execute", {
+        structuredContent: {
+          ok: true,
+          result: { raw: "dropped script payload" },
+          operations: [
+            { toolId: "github:list_workflow_jobs", status: "ok" },
+            {
+              toolId: "github:get_job_logs",
+              status: "denied",
+              code: "forbidden",
+              message: "HTTP 403 Forbidden",
+            },
+          ],
+          summary: {
+            totalCalls: 2,
+            succeeded: 1,
+            denied: 1,
+            truncated: 0,
+            failed: 0,
+            outcomesTruncated: false,
+          },
+        },
+      }),
+    ).toEqual({
+      ok: true,
+      summary: {
+        totalCalls: 2,
+        succeeded: 1,
+        denied: 1,
+        truncated: 0,
+        failed: 0,
+        outcomesTruncated: false,
+      },
+      operations: [
+        {
+          toolId: "github:get_job_logs",
+          status: "denied",
+          code: "forbidden",
+          message: "HTTP 403 Forbidden",
+        },
+      ],
+    });
   });
 
   it("keeps nested thread identity and scalar task IDs without result bodies", () => {

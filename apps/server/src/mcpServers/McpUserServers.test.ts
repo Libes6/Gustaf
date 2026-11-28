@@ -513,3 +513,56 @@ it.effect(
       );
     }),
 );
+
+it.effect(
+  "suppresses supported GitHub HTTP servers from direct config when codeMode is on, restores them when off, detects native duplicates, and updates the session key",
+  () =>
+    Effect.gen(function* () {
+      const github = (codeMode?: boolean) => ({
+        enabled: true,
+        ...(codeMode === undefined ? {} : { codeMode }),
+        transport: { type: "http", url: "https://api.githubcopilot.com/mcp/", headers: {} },
+      });
+      const linear = {
+        enabled: true,
+        codeMode: true,
+        transport: { type: "http", url: "https://mcp.linear.app/mcp", headers: {} },
+      };
+      const nativeSources: NativeMcpSources = { provider: "codex", homeDir: "/home/u" };
+      const nativeGithub: NativeMcpServer = {
+        source: "codex",
+        sourcePath: "/home/u/.codex/config.toml",
+        name: "github-remote",
+        enabled: true,
+        transport: "http",
+        url: "https://api.githubcopilot.com/mcp",
+        headers: {},
+      };
+
+      const codeModeOn = yield* resolve(
+        { mcpServers: { github: github(true), linear } },
+        { native: { sources: nativeSources, servers: [nativeGithub] } },
+      );
+      assert.deepStrictEqual(ids(codeModeOn), ["linear"]);
+      assert.deepStrictEqual(codeModeOn.codeModeServers, [McpServerId.make("github")]);
+      assert.deepStrictEqual(codeModeOn.codeModeNativeDuplicates, [
+        {
+          id: McpServerId.make("github"),
+          nativeName: "github-remote",
+          source: "codex",
+          sourcePath: "/home/u/.codex/config.toml",
+        },
+      ]);
+
+      const codeModeOff = yield* resolve({ mcpServers: { github: github(false), linear } });
+      assert.deepStrictEqual(ids(codeModeOff), ["github", "linear"]);
+      assert.deepStrictEqual(codeModeOff.codeModeServers, []);
+      assert.deepStrictEqual(codeModeOff.codeModeNativeDuplicates, []);
+
+      const keyOn = yield* sessionKey({ mcpServers: { github: github(true) } });
+      const keyOff = yield* sessionKey({ mcpServers: { github: github(false) } });
+      const keyDefault = yield* sessionKey({ mcpServers: { github: github(undefined) } });
+      assert.notStrictEqual(keyOn, keyOff);
+      assert.strictEqual(keyOff, keyDefault);
+    }),
+);

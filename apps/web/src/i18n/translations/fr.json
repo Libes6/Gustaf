@@ -3286,7 +3286,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "sur l’ordinateur qui a ouvert cette page"]
+      "c": [
+        " ",
+        "sur l’ordinateur qui a ouvert cette page"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3298,7 +3301,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· quiconque l’exécute obtient cet accès"]
+      "c": [
+        " ",
+        "· quiconque l’exécute obtient cet accès"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "N’approuvez qu’une connexion que vous venez de lancer.",
@@ -13427,5 +13433,20 @@
   "27d76249d09eb69f": "Guide de revue prêt",
   "faa3bb26abb39c93": "Échec du guide de revue",
   "b7df38b7d8792d78": "Ouvrir le guide",
-  "9e91e9a77b664e4e": "Impossible de démarrer un guide de revue"
+  "9e91e9a77b664e4e": "Impossible de démarrer un guide de revue",
+  "f0d98b46fd76a33f": "{count, plural, one {Discovered MCP tools {count} time} other {Discovered MCP tools {count} times}}",
+  "963da0cd8e5a0566": "{count, plural, one {Tried to discover MCP tools {count} time} other {Tried to discover MCP tools {count} times}}",
+  "3bf5dd1d2ca0bdb2": "{count, plural, one {Ran {count} Code Mode script} other {Ran {count} Code Mode scripts}}",
+  "fbd892f4042baec5": "{count, plural, one {Tried to run {count} Code Mode script} other {Tried to run {count} Code Mode scripts}}",
+  "56cb33c75330ca7a": "Discover MCP tools",
+  "5d4cd388590b8536": "Run a Code Mode script",
+  "341c5c730ba00bd5": "≈ {tokens} tokens if the provider does not defer loading; ≈ {all} for {names}, which cannot switch off tools",
+  "71c013035d96d5b8": "Code Mode",
+  "9814f213fd56990c": "Code Mode (read-only)",
+  "c041bbb1b543f859": "Route GitHub MCP through Gustaf's mcp_discover and mcp_execute instead of passing it directly to the agent.",
+  "f406ffcac6fdfa71": "Enable Code Mode for {id}",
+  "63d690ece6b18a70": "Also configured natively in {sources}. Your provider may still load it directly until turned off there.",
+  "7dbe8875d892c4af": "Code Mode enforces switched-off tools on the server for every call across all agents.",
+  "894f0c2cfbda47be": "{names} cannot switch off single tools and will get all of them.",
+  "3b7f37b0cb5055ab": "Expose this GitHub MCP server through mcp_discover and mcp_execute instead of passing it directly to the agent."
 }

@@ -3189,6 +3189,98 @@ it.effect.each([
 );
 
 it.effect(
+  "ProviderSessionManagerV2 reopens an exclusive session and updates Code Mode flags when a server toggles Code Mode",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const mcpConfigs = yield* Ref.make<
+        ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
+      >([]);
+      const codeModeOn = yield* Ref.make(false);
+      const githubServer = {
+        type: "http" as const,
+        id: McpServerId.make("github"),
+        url: "https://api.githubcopilot.com/mcp/",
+        headers: { Authorization: "Bearer gh-token" },
+      };
+      const mcpUserServersLayer = Layer.mock(McpUserServers.McpUserServers)({
+        resolveForThread: () =>
+          Ref.get(codeModeOn).pipe(
+            Effect.map((enabled) =>
+              enabled
+                ? {
+                    servers: [],
+                    skipped: [],
+                    codeModeServers: [McpServerId.make("github")],
+                  }
+                : {
+                    servers: [githubServer],
+                    skipped: [],
+                    codeModeServers: [],
+                  },
+            ),
+          ),
+        sessionKey: () =>
+          Ref.get(codeModeOn).pipe(Effect.map((enabled) => JSON.stringify({ codeMode: enabled }))),
+      });
+      const mcpServerChecksLayer = Layer.mock(McpServerChecks.McpServerChecks)({
+        knownUnusable: Effect.succeed(new Map()),
+        markFailed: () => Effect.void,
+      });
+
+      const effect = Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const threadId = ThreadId.make("thread-provider-session-manager-code-mode-toggle");
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+        yield* eventSink.write({
+          events: [
+            yield* makeThreadCreatedEvent({ idAllocator, threadId, now: yield* DateTime.now }),
+          ],
+        });
+        const open = manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+
+        yield* open;
+        assert.equal((yield* Ref.get(state)).openCount, 1);
+        assert.deepEqual((yield* Ref.get(mcpConfigs)).at(-1)?.userServers, [githubServer]);
+        assert.isUndefined((yield* Ref.get(mcpConfigs)).at(-1)?.codeModeEnabled);
+
+        yield* Ref.set(codeModeOn, true);
+        yield* open;
+        assert.equal((yield* Ref.get(state)).openCount, 2);
+        assert.equal((yield* Ref.get(state)).closeCount, 1);
+        assert.isUndefined((yield* Ref.get(mcpConfigs)).at(-1)?.userServers);
+        assert.equal((yield* Ref.get(mcpConfigs)).at(-1)?.codeModeEnabled, true);
+
+        yield* Ref.set(codeModeOn, false);
+        yield* open;
+        assert.equal((yield* Ref.get(state)).openCount, 3);
+        assert.equal((yield* Ref.get(state)).closeCount, 2);
+        assert.deepEqual((yield* Ref.get(mcpConfigs)).at(-1)?.userServers, [githubServer]);
+        assert.isUndefined((yield* Ref.get(mcpConfigs)).at(-1)?.codeModeEnabled);
+      });
+
+      yield* effect.pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            idleTimeoutMs: 60_000,
+            mcpConfigs,
+            capabilities: ExclusiveCapabilities,
+            abortsOnFailedMcpServer: false,
+            mcpUserServersLayer,
+            mcpServerChecksLayer,
+          }),
+        ),
+      );
+    }),
+);
+
+it.effect(
   "ProviderSessionManagerV2 drops a server the agent failed on from the next session, unless it changed since open",
   () =>
     Effect.gen(function* () {

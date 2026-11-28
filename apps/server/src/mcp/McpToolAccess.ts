@@ -440,6 +440,7 @@ const THREAD_ONLY = new Set<unknown>([
   McpInvocationContext.hiddenWithoutComputerUse,
   McpInvocationContext.hiddenWithoutBrowser,
   McpInvocationContext.hiddenWithoutDevice,
+  McpInvocationContext.hiddenWithoutCodeMode,
 ]);
 
 /**

@@ -170,6 +170,8 @@ export interface McpInvocationScope {
   readonly forge?: boolean;
   /** True where the desktop app gave this server its computer-use executor. Unset is off. */
   readonly computerUse?: boolean;
+  /** True when the calling thread has at least one enabled Code Mode MCP server. Unset is off. */
+  readonly codeMode?: boolean;
 }
 
 /**
@@ -262,6 +264,13 @@ export const hiddenWithoutDevice = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
   return scope === undefined || (scope.thread !== undefined && scope.capabilities.has("device"));
+};
+
+/** `hiddenFromOutsideClients`, and hidden from threads with no Code Mode MCP servers enabled. */
+export const hiddenWithoutCodeMode = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return scope === undefined || (scope.thread !== undefined && scope.codeMode === true);
 };
 
 /** `McpSchema.EnabledWhen` for tools only a client outside a thread drives, such as the CLI. */

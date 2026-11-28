@@ -649,7 +649,13 @@ export const layerWithOptions = (
       /** The user MCP servers for a thread's session, minus those its provider loads natively. */
       const resolveUserServers = Effect.fn("ProviderSessionManagerV2.resolveUserServers")(
         function* (threadId: ThreadId, providerInstanceId: ProviderInstanceId, cwd: string | null) {
-          const none = { servers: [], skipped: [], opened: undefined };
+          const none = {
+            servers: [],
+            skipped: [],
+            codeModeServers: [],
+            codeModeNativeDuplicates: [],
+            opened: undefined,
+          };
           if (Option.isNone(mcpUserServers)) return none;
           const thread = yield* projectionStore.getThread(threadId).pipe(Effect.option);
           if (Option.isNone(thread)) return none;
@@ -680,7 +686,12 @@ export const layerWithOptions = (
           const unusable = yield* knownUnusableFor(keyInput.abortsOnFailedMcpServer);
           const withUnusable = unusable === undefined || unusable.size === 0 ? {} : { unusable };
           const filtersTools = { filtersTools: keyInput.filtersTools };
-          const { servers, skipped } = yield* mcpUserServers.value.resolveForThread({
+          const {
+            servers,
+            skipped,
+            codeModeServers = [],
+            codeModeNativeDuplicates = [],
+          } = yield* mcpUserServers.value.resolveForThread({
             projectId,
             driver: adapter.driver,
             cwd: threadCwd,
@@ -697,6 +708,8 @@ export const layerWithOptions = (
           return {
             servers,
             skipped,
+            codeModeServers,
+            codeModeNativeDuplicates,
             opened: {
               key,
               keyInput,
@@ -777,16 +790,23 @@ export const layerWithOptions = (
                 const {
                   servers: userServers,
                   skipped: skippedUserServers,
+                  codeModeServers,
+                  codeModeNativeDuplicates,
                   opened: openedUserServers,
                 } = yield* resolveUserServers(threadId, providerInstanceId, cwd);
+                const codeModeEnabled = codeModeServers.length > 0;
                 const withUserServers = ({
                   userServers: _previous,
                   skippedUserServers: _previousSkipped,
+                  codeModeEnabled: _previousCodeMode,
+                  codeModeNativeDuplicates: _previousDuplicates,
                   ...config
                 }: McpProviderSessionConfig): McpProviderSessionConfig => ({
                   ...config,
                   ...(userServers.length === 0 ? {} : { userServers }),
                   ...(skippedUserServers.length === 0 ? {} : { skippedUserServers }),
+                  ...(codeModeEnabled ? { codeModeEnabled: true } : {}),
+                  ...(codeModeNativeDuplicates.length === 0 ? {} : { codeModeNativeDuplicates }),
                 });
                 const existing = yield* mcpSessions.read(threadId);
                 if (existing !== undefined) {
@@ -819,7 +839,9 @@ export const layerWithOptions = (
                     // reopens with these (releaseForStaleMcp), a shared one keeps them.
                     if (
                       !sameUserServers(existing.userServers, userServers) ||
-                      !sameUserServers(existing.skippedUserServers, skippedUserServers)
+                      !sameUserServers(existing.skippedUserServers, skippedUserServers) ||
+                      (existing.codeModeEnabled === true) !== codeModeEnabled ||
+                      !sameUserServers(existing.codeModeNativeDuplicates, codeModeNativeDuplicates)
                     ) {
                       yield* mcpSessions.set(withUserServers(existing));
                     }

@@ -8,6 +8,12 @@ import {
   ProviderInstanceId,
 } from "./providerInstance.ts";
 import {
+  isGitHubHttpMcpUrl,
+  isMcpCodeModeActive,
+  McpServerId,
+  supportsMcpCodeMode,
+} from "./mcpServer.ts";
+import {
   ClientSettingsSchema,
   ClientSettingsPatch,
   ClientServerSettingsPatch,
@@ -623,6 +629,46 @@ describe("MCP server settings", () => {
         }),
       ),
     ).toEqual(["settings:write"]);
+  });
+
+  it("allows opt-in codeMode on supported GitHub HTTP MCP servers and rejects unsupported client patches", () => {
+    const github = {
+      enabled: true,
+      codeMode: true,
+      transport: { type: "http", url: "https://api.githubcopilot.com/mcp/" },
+    };
+    const ghe = {
+      enabled: true,
+      codeMode: true,
+      transport: { type: "http", url: "https://api.acme.ghe.com/mcp/readonly" },
+    };
+
+    expect(isGitHubHttpMcpUrl("https://api.githubcopilot.com/mcp/")).toBe(true);
+    expect(isGitHubHttpMcpUrl("https://api.githubcopilot.com/mcp/readonly")).toBe(true);
+    expect(isGitHubHttpMcpUrl("https://api.acme.ghe.com/mcp")).toBe(true);
+    expect(isGitHubHttpMcpUrl("http://api.githubcopilot.com/mcp/")).toBe(false);
+    expect(isGitHubHttpMcpUrl("https://mcp.linear.app/mcp")).toBe(false);
+    expect(isGitHubHttpMcpUrl("https://api.githubcopilot.com/other")).toBe(false);
+
+    const decodedGithub = decodeClientServerSettingsPatch({ mcpServers: { github, ghe } });
+    const githubId = McpServerId.make("github");
+    const gheId = McpServerId.make("ghe");
+    const linearId = McpServerId.make("linear");
+    expect(decodedGithub.mcpServers?.[githubId]?.codeMode).toBe(true);
+    expect(supportsMcpCodeMode(decodedGithub.mcpServers?.[githubId] ?? undefined)).toBe(true);
+    expect(isMcpCodeModeActive(decodedGithub.mcpServers?.[githubId] ?? undefined)).toBe(true);
+    expect(supportsMcpCodeMode(decodedGithub.mcpServers?.[gheId] ?? undefined)).toBe(true);
+
+    expect(() =>
+      decodeServerSettings({ mcpServers: { figma: { ...stdio, codeMode: true } } }),
+    ).toThrow();
+    expect(() =>
+      decodeClientServerSettingsPatch({ mcpServers: { linear: { ...http, codeMode: true } } }),
+    ).toThrow();
+    expect(
+      decodeClientServerSettingsPatch({ mcpServers: { linear: { ...http, codeMode: false } } })
+        .mcpServers?.[linearId]?.codeMode,
+    ).toBe(false);
   });
 });
 

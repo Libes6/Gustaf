@@ -60,6 +60,15 @@ export interface McpProviderSessionConfig {
   readonly userServers?: ReadonlyArray<McpUserServer>;
   /** Enabled user servers left out because they cannot start, with the reason. */
   readonly skippedUserServers?: ReadonlyArray<{ readonly id: string; readonly reason: string }>;
+  /** True when at least one enabled user MCP server for this thread is routed via Code Mode. */
+  readonly codeModeEnabled?: boolean;
+  /** Enabled Code Mode servers that also appear in the provider's native MCP config. */
+  readonly codeModeNativeDuplicates?: ReadonlyArray<{
+    readonly id: string;
+    readonly nativeName: string;
+    readonly source: string;
+    readonly sourcePath: string;
+  }>;
 }
 
 export function withAgentDeviceEnvironment(

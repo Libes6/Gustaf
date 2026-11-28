@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 import { McpServerId, ProviderDriverKind, type McpServerConfig } from "@t3tools/contracts";
-import { mcpEnabledPatch, mcpServerAddress, mcpServerAgents } from "./mcp-settings";
+import {
+  mcpCodeModePatch,
+  mcpEnabledPatch,
+  mcpServerAddress,
+  mcpServerAgents,
+  mcpServerCodeModeLabel,
+} from "./mcp-settings";
 
 describe("mobile MCP settings", () => {
   it("patches only the selected entry without dropping redacted credentials", () => {
@@ -45,5 +51,29 @@ describe("mobile MCP settings", () => {
         providers: [ProviderDriverKind.make("codex"), ProviderDriverKind.make("claudeAgent")],
       }),
     ).toBe("Only Codex, Claude");
+  });
+
+  it("toggles codeMode only for supported GitHub HTTP servers", () => {
+    const github: McpServerConfig = {
+      enabled: true,
+      transport: { type: "http", url: "https://api.githubcopilot.com/mcp/", headers: {} },
+    };
+    const linear: McpServerConfig = {
+      enabled: true,
+      transport: { type: "http", url: "https://mcp.linear.app/mcp", headers: {} },
+    };
+    expect(mcpCodeModePatch(McpServerId.make("github"), github, true)).toEqual({
+      mcpServers: { github: { ...github, codeMode: true } },
+    });
+    expect(
+      mcpCodeModePatch(McpServerId.make("github"), { ...github, codeMode: true }, false),
+    ).toEqual({
+      mcpServers: { github },
+    });
+    expect(mcpCodeModePatch(McpServerId.make("linear"), linear, true)).toEqual({
+      mcpServers: { linear },
+    });
+    expect(mcpServerCodeModeLabel({ ...github, codeMode: true })).toBe("Code Mode");
+    expect(mcpServerCodeModeLabel(github)).toBeNull();
   });
 });

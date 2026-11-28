@@ -3069,6 +3069,223 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     ),
   );
 
+  it.effect(
+    "refreshes an open Codex thread via thread/resume when Code Mode suppresses a user MCP server",
+    () =>
+      Effect.gen(function* () {
+        const scenario = "codex-code-mode-refresh";
+        const nativeThreadId = "native-codex-code-mode-refresh";
+        const nativeTurnId = "turn-codex-code-mode-refresh";
+        const threadId = ThreadId.make(`thread-${scenario}`);
+        const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+        const baseSession = {
+          environmentId: EnvironmentId.make("environment-codex-mcp"),
+          threadId,
+          providerSessionId: `provider-session-${scenario}`,
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          endpoint: "http://127.0.0.1:43123/mcp",
+          authorizationHeader: "Bearer secret-codex-token",
+          browserToolsAvailable: true,
+        };
+        yield* mcpSessions.set({
+          ...baseSession,
+          userServers: [
+            {
+              type: "http",
+              id: "github",
+              url: "https://api.githubcopilot.com/mcp/",
+              headers: { Authorization: "Bearer gh-secret" },
+            },
+          ],
+        });
+        const expectedTurnStartParams = yield* CodexAdapterV2.buildCodexTurnStartParams({
+          nativeThreadId,
+          codexInput: [{ type: "text", text: "Check CI" }],
+          runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+          modelSelection: CODEX_TEST_MODEL_SELECTION,
+          hasT3Mcp: true,
+          agentFeedback: "off",
+          browserToolsAvailable: true,
+          deviceToolsAvailable: false,
+        });
+        const observed: Array<{ readonly method: string; readonly params: unknown }> = [];
+        const preamble = codexReplayPreamble({
+          nativeThreadId,
+          nativeTurnId,
+          prompt: "Check CI",
+        });
+        const harness = yield* makeCodexReplayHarness(
+          makeCodexReplayTranscript({
+            scenario,
+            entries: [
+              ...preamble.slice(0, 3),
+              {
+                type: "expect_outbound",
+                label: "config/read initial",
+                frame: { id: 2, method: "config/read", params: { includeLayers: false } },
+              },
+              {
+                type: "emit_inbound",
+                label: "config/read initial",
+                frame: { id: 2, result: { config: { mcp_servers: {} }, origins: {} } },
+              },
+              ...preamble.slice(3, 5).map((entry) => withReplayRequestId(entry, 3)),
+              {
+                type: "expect_outbound",
+                label: "thread/name/set",
+                frame: {
+                  id: 4,
+                  method: "thread/name/set",
+                  params: { threadId: nativeThreadId, name: "Codex continuation test" },
+                },
+              },
+              {
+                type: "emit_inbound",
+                label: "thread/name/set",
+                frame: { id: 4, result: {} },
+              },
+              {
+                type: "expect_outbound",
+                label: "config/read before refresh",
+                frame: {
+                  id: 5,
+                  method: "config/read",
+                  params: { cwd: "/workspace", includeLayers: false },
+                },
+              },
+              {
+                type: "emit_inbound",
+                label: "config/read before refresh",
+                frame: { id: 5, result: { config: { mcp_servers: {} }, origins: {} } },
+              },
+              {
+                type: "expect_outbound",
+                label: "thread/resume refresh",
+                frame: {
+                  id: 6,
+                  method: "thread/resume",
+                  params: {
+                    threadId: nativeThreadId,
+                    excludeTurns: true,
+                    cwd: "/workspace",
+                    model: "gpt-5.4",
+                    config: {
+                      "tools.update_plan.enabled": true,
+                      mcp_optional_startup_grace_ms: 10_000,
+                      "features.concurrent_reasoning_summaries": true,
+                      "shell_environment_policy.set.T3CODE_THREAD_ID": `thread-${scenario}`,
+                      "mcp_servers.t3-code": {
+                        url: "http://127.0.0.1:43123/mcp",
+                        tool_timeout_sec: 3_900,
+                        http_headers: { Authorization: "Bearer secret-codex-token" },
+                        disabled_tools: ["t3_thread_wait", "delegate_task"],
+                      },
+                      "mcp_servers.t3-code-direct": {
+                        url: "http://127.0.0.1:43123/mcp",
+                        tool_timeout_sec: 3_900,
+                        http_headers: { Authorization: "Bearer secret-codex-token" },
+                        enabled_tools: ["t3_thread_wait", "delegate_task"],
+                        omit_tools_from: ["code_mode", "deferred"],
+                      },
+                    },
+                  },
+                },
+              },
+              {
+                type: "emit_inbound",
+                label: "thread/resume refresh",
+                frame: { id: 6, result: { thread: { id: nativeThreadId } } },
+              },
+              {
+                type: "expect_outbound",
+                label: "turn/start",
+                frame: {
+                  id: 7,
+                  method: "turn/start",
+                  params: expectedTurnStartParams,
+                },
+              },
+              {
+                type: "emit_inbound",
+                label: "turn/start",
+                frame: {
+                  id: 7,
+                  result: { turn: makeCodexReplayTurn({ id: nativeTurnId, status: "inProgress" }) },
+                },
+              },
+              {
+                type: "emit_inbound",
+                label: "turn/started",
+                frame: {
+                  method: "turn/started",
+                  params: {
+                    threadId: nativeThreadId,
+                    turn: makeCodexReplayTurn({ id: nativeTurnId, status: "inProgress" }),
+                  },
+                },
+              },
+              {
+                type: "emit_inbound",
+                label: "turn/completed",
+                frame: {
+                  method: "turn/completed",
+                  params: {
+                    threadId: nativeThreadId,
+                    turn: makeCodexReplayTurn({ id: nativeTurnId, status: "completed" }),
+                  },
+                },
+              },
+            ],
+          }),
+          () => Effect.void,
+          (method, params) =>
+            Effect.sync(() => {
+              if (method === "thread/start" || method === "thread/resume") {
+                observed.push({ method, params });
+              }
+            }),
+        );
+
+        // Toggle Code Mode on for this open thread: direct GitHub server disappears from Codex config.
+        yield* mcpSessions.set({
+          ...baseSession,
+          codeModeEnabled: true,
+        });
+        const now = yield* DateTime.now;
+        yield* harness.runtime.startTurn(
+          makeCodexTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now,
+            attemptId: RunAttemptId.make("attempt-codex-code-mode-refresh"),
+            text: "Check CI",
+          }),
+        );
+        yield* harness.awaitTerminal(1);
+
+        assert.deepEqual(
+          observed.map((entry) => entry.method),
+          ["thread/start", "thread/resume"],
+        );
+        const startConfig = (observed[0]?.params as { readonly config?: Record<string, unknown> })
+          ?.config;
+        const resumeConfig = (observed[1]?.params as { readonly config?: Record<string, unknown> })
+          ?.config;
+        assert.isDefined(startConfig?.['mcp_servers."github"']);
+        assert.isUndefined(resumeConfig?.['mcp_servers."github"']);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+  );
+
   // regression: #36520 MCP servers can tell a delegate_task child from a user thread
   it.effect("starts delegate_task children with the subagent thread source", () =>
     Effect.gen(function* () {

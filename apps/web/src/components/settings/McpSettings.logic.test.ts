@@ -11,8 +11,10 @@ import {
   mcpStatusKey,
   mcpToolFilterUnsupported,
   mcpToolGroupMode,
+  nativeDuplicatesForCodeMode,
   recordMcpStatuses,
   setMcpToolsEnabled,
+  withCodeMode,
   withDisabledTools,
 } from "./McpSettings.logic";
 
@@ -127,5 +129,57 @@ describe("Codex's own MCP servers", () => {
         ProviderDriverKind.make("codex"),
       ]),
     ).toBe(true);
+  });
+});
+
+describe("MCP Code Mode helpers", () => {
+  const github = decodeConfig({
+    enabled: true,
+    transport: { type: "http", url: "https://api.githubcopilot.com/mcp/" },
+  });
+
+  it("toggles codeMode only for supported GitHub HTTP servers without triggering status rechecks", () => {
+    const enabled = withCodeMode(github, true);
+    expect(enabled.codeMode).toBe(true);
+    expect("codeMode" in withCodeMode(enabled, false)).toBe(false);
+    expect(mcpStatusKey(enabled)).toBe(mcpStatusKey(github));
+    expect(mcpServerWeight({ approxTokens: 15_000, tools: [] }, enabled, [])).toBeUndefined();
+    expect("codeMode" in withCodeMode(config, true)).toBe(false);
+  });
+
+  it("detects enabled native duplicates pointing at the same GitHub HTTP endpoint", () => {
+    const enabled = withCodeMode(github, true);
+    const native = [
+      {
+        source: "codex" as const,
+        name: "github-cli",
+        sourcePath: "/home/u/.codex/config.toml",
+        suggestedId: "github-cli",
+        enabledInSource: true,
+        transport: {
+          type: "http" as const,
+          url: "https://api.githubcopilot.com/mcp",
+          headerKeys: [],
+        },
+        alreadyInGustaf: true,
+      },
+      {
+        source: "claude" as const,
+        name: "github",
+        sourcePath: "/home/u/.claude.json",
+        suggestedId: "github",
+        enabledInSource: false,
+        transport: {
+          type: "http" as const,
+          url: "https://api.githubcopilot.com/mcp/",
+          headerKeys: [],
+        },
+        alreadyInGustaf: true,
+      },
+    ];
+    expect(nativeDuplicatesForCodeMode(enabled, native).map((entry) => entry.source)).toEqual([
+      "codex",
+    ]);
+    expect(nativeDuplicatesForCodeMode(github, native)).toEqual([]);
   });
 });

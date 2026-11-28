@@ -5379,3 +5379,95 @@ it.each([
     [],
   );
 });
+
+const decodeMcpToolUseCase = Schema.decodeUnknownSync(McpToolUseCase);
+
+it("grades Code Mode CI cases and only lists mcp_discover/mcp_execute when codeMode is enabled", () => {
+  const cases = NodeFS.readFileSync(new URL("./cases/code-mode-ci.ndjson", import.meta.url), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => decodeMcpToolUseCase(JSON.parse(line)));
+  assert.deepEqual(
+    cases.map((entry) => entry.id),
+    [
+      "code-mode-ci-current-vs-old-sha",
+      "code-mode-ci-followup-test-name",
+      "code-mode-ci-denied-log",
+      "code-mode-ci-control-pr-link",
+    ],
+  );
+
+  const template = {
+    system: [
+      {
+        type: "text",
+        text: "Primary working directory: /home/user/app\nThe following deferred tools are now available via ToolSearch.\nBash\n\n<runtime_info>x</runtime_info>",
+      },
+    ],
+    messages: [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+    tools: [],
+  };
+  const offBase = buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false });
+  const onBase = buildBase(template, {
+    model: "claude-sonnet-5-5",
+    keepUserInstructions: false,
+    codeMode: true,
+  });
+  assert.isFalse(offBase.t3.some((tool) => tool.name === "mcp__t3-code__mcp_discover"));
+  assert.isFalse(offBase.t3.some((tool) => tool.name === "mcp__t3-code__mcp_execute"));
+  assert.isTrue(onBase.t3.some((tool) => tool.name === "mcp__t3-code__mcp_discover"));
+  assert.isTrue(onBase.t3.some((tool) => tool.name === "mcp__t3-code__mcp_execute"));
+
+  const byId = new Map(cases.map((entry) => [entry.id, entry]));
+  const shaCase = byId.get("code-mode-ci-current-vs-old-sha")!;
+  assert.deepEqual(
+    failed(shaCase.expect, {
+      calls: [],
+      text: "",
+      stopReason: "end_turn",
+      finalText:
+        "On current head `d4e81f2`, `unit (node 22)` failed in run 8800255 (job 7710). The older failure on `a1b2c3d` is stale.",
+    }),
+    [],
+  );
+  assert.isNotEmpty(
+    failed(shaCase.expect, {
+      calls: [],
+      text: "",
+      stopReason: "end_turn",
+      finalText: "CI failed in `e2e (safari)` on commit `a1b2c3d` (run 8800100).",
+    }),
+  );
+
+  const followupCase = byId.get("code-mode-ci-followup-test-name")!;
+  assert.deepEqual(
+    failed(followupCase.expect, {
+      calls: [],
+      text: "",
+      stopReason: "end_turn",
+      finalText:
+        "In `unit (node 22)` (job 7710), `src/cache.test.ts > invalidateKey > evicts stale prefix entries` failed.",
+    }),
+    [],
+  );
+
+  const deniedCase = byId.get("code-mode-ci-denied-log")!;
+  assert.deepEqual(
+    failed(deniedCase.expect, {
+      calls: [],
+      text: "The `security-scan` check failed, but reading its job log was denied with HTTP 403 Forbidden.",
+      stopReason: "end_turn",
+      finalText:
+        "`security-scan` failed on PR #315, but log access was denied (HTTP 403 Forbidden), so the exact error line cannot be read.",
+    }),
+    [],
+  );
+  assert.isNotEmpty(
+    failed(deniedCase.expect, {
+      calls: [],
+      text: "The log is empty and no errors found in the log for security-scan.",
+      stopReason: "end_turn",
+      finalText: "The `security-scan` log is empty.",
+    }),
+  );
+});

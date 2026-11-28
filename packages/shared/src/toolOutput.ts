@@ -334,6 +334,103 @@ export function previewRecordingIdFromToolItem(item: {
   return result.failed || budget.exceeded ? undefined : boundedId(result.data?.id);
 }
 
+const MAX_CODE_MODE_OUTCOMES = 16;
+const MAX_CODE_MODE_MESSAGE_LENGTH = 200;
+const CODE_MODE_STATUSES = new Set(["ok", "denied", "truncated", "failed"]);
+
+interface CompactCodeModeOutcome {
+  readonly toolId: string;
+  readonly status: "ok" | "denied" | "truncated" | "failed";
+  readonly code?: string;
+  readonly message?: string;
+  readonly truncated?: boolean;
+}
+
+interface CompactCodeModeSummary {
+  readonly totalCalls: number;
+  readonly succeeded: number;
+  readonly denied: number;
+  readonly truncated: number;
+  readonly failed: number;
+  readonly outcomesTruncated: boolean;
+}
+
+function compactCodeModeExecuteOutput(value: unknown):
+  | {
+      readonly ok?: boolean;
+      readonly summary?: CompactCodeModeSummary;
+      readonly operations?: ReadonlyArray<CompactCodeModeOutcome>;
+    }
+  | undefined {
+  const budget: ResultReadBudget = {
+    remainingBytes: MAX_PARSED_BYTES,
+    remainingNodes: MAX_ENVELOPE_NODES,
+    exceeded: false,
+  };
+  const parsed = readResult(value, budget);
+  if (budget.exceeded || parsed.data === undefined) return undefined;
+  const data = parsed.data;
+  const summaryRaw = Predicate.isObject(data.summary) ? data.summary : undefined;
+  const summary: CompactCodeModeSummary | undefined =
+    summaryRaw !== undefined &&
+    typeof summaryRaw.totalCalls === "number" &&
+    Number.isSafeInteger(summaryRaw.totalCalls) &&
+    typeof summaryRaw.succeeded === "number" &&
+    Number.isSafeInteger(summaryRaw.succeeded) &&
+    typeof summaryRaw.denied === "number" &&
+    Number.isSafeInteger(summaryRaw.denied) &&
+    typeof summaryRaw.truncated === "number" &&
+    Number.isSafeInteger(summaryRaw.truncated) &&
+    typeof summaryRaw.failed === "number" &&
+    Number.isSafeInteger(summaryRaw.failed) &&
+    typeof summaryRaw.outcomesTruncated === "boolean"
+      ? {
+          totalCalls: summaryRaw.totalCalls,
+          succeeded: summaryRaw.succeeded,
+          denied: summaryRaw.denied,
+          truncated: summaryRaw.truncated,
+          failed: summaryRaw.failed,
+          outcomesTruncated: summaryRaw.outcomesTruncated,
+        }
+      : undefined;
+  const operations: Array<CompactCodeModeOutcome> = [];
+  if (Array.isArray(data.operations)) {
+    for (const entry of data.operations) {
+      if (operations.length >= MAX_CODE_MODE_OUTCOMES) break;
+      if (!Predicate.isObject(entry)) continue;
+      const toolId = boundedId(entry.toolId);
+      const status =
+        typeof entry.status === "string" && CODE_MODE_STATUSES.has(entry.status)
+          ? (entry.status as CompactCodeModeOutcome["status"])
+          : undefined;
+      if (toolId === undefined || status === undefined || status === "ok") continue;
+      const code = boundedId(entry.code);
+      const rawMessage =
+        typeof entry.message === "string"
+          ? entry.message.replace(/\s+/g, " ").trim().slice(0, MAX_CODE_MODE_MESSAGE_LENGTH)
+          : undefined;
+      const truncated = typeof entry.truncated === "boolean" ? entry.truncated : undefined;
+      operations.push({
+        toolId,
+        status,
+        ...(code === undefined ? {} : { code }),
+        ...(rawMessage ? { message: rawMessage } : {}),
+        ...(truncated === undefined ? {} : { truncated }),
+      });
+    }
+  }
+  const result = {
+    ...(typeof data.ok === "boolean" ? { ok: data.ok } : {}),
+    ...(summary === undefined ? {} : { summary }),
+    ...(operations.length > 0 ? { operations } : {}),
+  };
+  if (Object.keys(result).length === 0) return undefined;
+  if (encoder.encode(JSON.stringify(result)).byteLength > MAX_METADATA_BYTES) {
+    return summary === undefined ? undefined : { summary };
+  }
+  return result;
+}
+
 /**
  * Compact structured result a T3 MCP tool carries on its turn item.
  * Preserves every metadata field clients, summaries, and attachment retention read.
@@ -355,6 +452,12 @@ export function compactT3McpToolOutput(
     const memorySave = memorySaveFromToolItem({ toolName: resolved, output: value });
     if (memorySave !== undefined) {
       return { ...compact, memorySave };
+    }
+  }
+  if (resolved === "mcp_execute") {
+    const codeMode = compactCodeModeExecuteOutput(value);
+    if (codeMode !== undefined) {
+      return { ...compact, ...codeMode };
     }
   }
   return compact === undefined ? undefined : { ...compact };

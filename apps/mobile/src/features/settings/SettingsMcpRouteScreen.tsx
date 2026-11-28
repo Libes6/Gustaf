@@ -3,7 +3,9 @@ import {
   AuthSettingsWriteScope,
   AuthTerminalOperateScope,
   isManagedSettingPath,
+  isMcpCodeModeActive,
   McpServerId,
+  supportsMcpCodeMode,
 } from "@t3tools/contracts";
 import {
   catalogEntryToMcpServerConfig,
@@ -24,7 +26,13 @@ import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilt
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
-import { mcpEnabledPatch, mcpServerAddress, mcpServerAgents } from "./mcp-settings";
+import {
+  mcpCodeModePatch,
+  mcpEnabledPatch,
+  mcpServerAddress,
+  mcpServerAgents,
+  mcpServerCodeModeLabel,
+} from "./mcp-settings";
 import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-environment-filter";
 import { resolveMobileSettingsTargets } from "./settings-scoped-server";
 import { useSettingsWriter } from "./useSettingsWriter";
@@ -108,6 +116,8 @@ function EnvironmentMcpServers({ environment }: { readonly environment: Settings
         const id = McpServerId.make(key);
         const local = server.transport.type === "stdio";
         const locked = isManagedSettingPath(policy, `mcpServers.${id}`);
+        const codeModeSupported = supportsMcpCodeMode(server);
+        const codeModeOn = isMcpCodeModeActive(server);
         return (
           <View
             key={id}
@@ -119,6 +129,7 @@ function EnvironmentMcpServers({ environment }: { readonly environment: Settings
                 local ? gt("Local (stdio)") : gt("Remote (HTTP)"),
                 mcpServerAddress(server),
                 mcpServerAgents(server, messages),
+                mcpServerCodeModeLabel(server, messages),
                 locked ? gt("Managed by your organization") : null,
               ]
                 .filter(Boolean)
@@ -149,6 +160,37 @@ function EnvironmentMcpServers({ environment }: { readonly environment: Settings
                 });
               }}
             />
+            {codeModeSupported ? (
+              <View className="border-t border-border-subtle pl-4">
+                <SettingsSwitchRow
+                  label={gt("Code Mode (read-only)")}
+                  subtitle={gt(
+                    "Route GitHub MCP through Gustaf's mcp_discover and mcp_execute instead of passing it directly to the agent.",
+                  )}
+                  value={codeModeOn}
+                  disabled={pending || !canWrite || locked}
+                  onValueChange={(nextCodeMode) => {
+                    if (
+                      writing.current ||
+                      !readEnvironmentScope(environment.environmentId, AuthSettingsWriteScope) ||
+                      !readEnvironmentScope(environment.environmentId, AuthProvidersManageScope)
+                    )
+                      return;
+                    writing.current = true;
+                    setPending(true);
+                    void writeSettings(resolveMobileSettingsTargets([environment], null), [
+                      {
+                        environmentId: environment.environmentId,
+                        patch: mcpCodeModePatch(id, server, nextCodeMode),
+                      },
+                    ]).finally(() => {
+                      writing.current = false;
+                      setPending(false);
+                    });
+                  }}
+                />
+              </View>
+            ) : null}
           </View>
         );
       })}

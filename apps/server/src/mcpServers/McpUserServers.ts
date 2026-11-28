@@ -1,4 +1,5 @@
 import {
+  isMcpCodeModeActive,
   isSecretReference,
   type McpServerConfig,
   type McpServerId,
@@ -20,6 +21,7 @@ import * as Option from "effect/Option";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { McpServerAuth } from "./McpServerAuth.ts";
 import { NativeMcpConfigs } from "./import/NativeMcpConfigs.ts";
+import type { NativeMcpServer } from "./import/nativeMcp.ts";
 import {
   commandInDirectory,
   findNativeDuplicate,
@@ -35,6 +37,14 @@ export type ResolvedMcpServer = McpUserServer & { readonly id: McpServerId };
 export interface SkippedMcpServer {
   readonly id: McpServerId;
   readonly reason: string;
+}
+
+/** A Code Mode server whose provider also loads the same endpoint from its own native config. */
+export interface CodeModeNativeDuplicate {
+  readonly id: McpServerId;
+  readonly nativeName: string;
+  readonly source: NativeMcpServer["source"];
+  readonly sourcePath: string;
 }
 
 export class McpUserServers extends Context.Service<
@@ -62,6 +72,10 @@ export class McpUserServers extends Context.Service<
     }) => Effect.Effect<{
       readonly servers: ReadonlyArray<ResolvedMcpServer>;
       readonly skipped: ReadonlyArray<SkippedMcpServer>;
+      /** Enabled servers suppressed from direct provider config because Code Mode owns them. */
+      readonly codeModeServers?: ReadonlyArray<McpServerId>;
+      /** Code Mode servers that also match an enabled native config the provider may still load. */
+      readonly codeModeNativeDuplicates?: ReadonlyArray<CodeModeNativeDuplicate>;
     }>;
     /**
      * Changes when what `resolveForThread` would hand a session changes: settings, a sign-in's
@@ -74,6 +88,11 @@ export class McpUserServers extends Context.Service<
       readonly unusable?: ReadonlyMap<McpServerId, string>;
       readonly filtersTools?: boolean;
     }) => Effect.Effect<string>;
+    /** Whether at least one enabled Code Mode server applies to this project and provider. */
+    readonly hasCodeModeServers?: (input: {
+      readonly projectId: ProjectId;
+      readonly driver: ProviderDriverKind;
+    }) => Effect.Effect<boolean>;
     /** One server as a session would get it, or why it cannot start. */
     readonly resolveServer: (input: {
       readonly id: McpServerId;
@@ -199,6 +218,36 @@ const withSecrets = Effect.fnUntraced(function* (
   };
 });
 
+function sameValues(left: Record<string, string>, right: Readonly<Record<string, string>>) {
+  return (
+    Object.keys(left).length === Object.keys(right).length &&
+    Object.entries(left).every(([key, value]) => right[key] === value)
+  );
+}
+
+function normalizedHttpEndpoint(url: string): string | undefined {
+  try {
+    const parsed = new URL(url);
+    const pathname = parsed.pathname.replace(/\/+$/, "") || "/";
+    return `${parsed.protocol}//${parsed.host.toLowerCase()}${pathname}${parsed.search}`;
+  } catch {
+    return undefined;
+  }
+}
+
+function findCodeModeNativeDuplicate(
+  id: McpServerId,
+  url: string,
+  nativeServers: ReadonlyArray<NativeMcpServer>,
+): NativeMcpServer | undefined {
+  const byNameAndUrl = findNativeDuplicate({ name: id, transport: "http", url }, nativeServers);
+  if (byNameAndUrl !== undefined) return byNameAndUrl;
+  const target = normalizedHttpEndpoint(url);
+  if (target === undefined) return undefined;
+  return nativeServers.find(
+    (native) => native.transport === "http" && normalizedHttpEndpoint(native.url) === target,
+  );
+}
 const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const secrets = yield* SecretResolver.SecretResolver;
@@ -254,7 +303,12 @@ const make = Effect.gen(function* () {
     readonly unusable?: ReadonlyMap<McpServerId, string>;
     readonly filtersTools?: boolean;
   }) {
-    const none = { servers: [], skipped: [] };
+    const none = {
+      servers: [],
+      skipped: [],
+      codeModeServers: [],
+      codeModeNativeDuplicates: [],
+    };
     const current = yield* settings.getSettings.pipe(
       Effect.catchTags({
         ServerSettingsError: (cause) =>
@@ -269,7 +323,37 @@ const make = Effect.gen(function* () {
     const nativeServers =
       input.native === undefined ? [] : yield* readNativeServers(input.native, input.cwd);
 
-    const references = enabled.flatMap(([, server]) =>
+    const directEnabled: Array<[McpServerId, McpServerConfig]> = [];
+    const codeModeServers: Array<McpServerId> = [];
+    const codeModeNativeDuplicates: Array<CodeModeNativeDuplicate> = [];
+    for (const [id, server] of enabled) {
+      if (isMcpCodeModeActive(server) && server.transport.type === "http") {
+        codeModeServers.push(id);
+        const duplicate = findCodeModeNativeDuplicate(id, server.transport.url, nativeServers);
+        if (duplicate !== undefined) {
+          codeModeNativeDuplicates.push({
+            id,
+            nativeName: duplicate.name,
+            source: duplicate.source,
+            sourcePath: duplicate.sourcePath,
+          });
+          yield* Effect.logWarning(
+            "Code Mode MCP server is also configured natively by the provider",
+            {
+              mcpServerId: id,
+              driver: input.driver,
+              nativeName: duplicate.name,
+              source: duplicate.source,
+              sourcePath: duplicate.sourcePath,
+            },
+          );
+        }
+        continue;
+      }
+      directEnabled.push([id, server]);
+    }
+
+    const references = directEnabled.flatMap(([, server]) =>
       Object.values(slotsOf(server)).filter(isSecretReference),
     );
     const read = references.length === 0 ? [] : yield* secrets.read(references);
@@ -281,7 +365,7 @@ const make = Effect.gen(function* () {
 
     const servers: Array<ResolvedMcpServer> = [];
     const skipped: Array<SkippedMcpServer> = [];
-    for (const [id, server] of enabled) {
+    for (const [id, server] of directEnabled) {
       const known = input.unusable?.get(id);
       const result =
         known === undefined
@@ -329,7 +413,7 @@ const make = Effect.gen(function* () {
       if (result.disabledTools === undefined && duplicate !== undefined) continue;
       servers.push(result);
     }
-    return { servers, skipped };
+    return { servers, skipped, codeModeServers, codeModeNativeDuplicates };
   });
 
   const resolveServer = Effect.fn("McpUserServers.resolveServer")(function* (input: {
@@ -363,6 +447,9 @@ const make = Effect.gen(function* () {
     if (Option.isNone(current)) return keyOf(null);
     const parts = yield* Effect.forEach(enabledFor(current.value, input), ([id, server]) =>
       Effect.gen(function* () {
+        if (isMcpCodeModeActive(server) && server.transport.type === "http") {
+          return [id, { codeMode: true, url: server.transport.url }] as const;
+        }
         return [
           id,
           server,
@@ -370,13 +457,22 @@ const make = Effect.gen(function* () {
             ? yield* auth.tokenState(id, server.transport.url)
             : null,
           input.unusable?.has(id) === true,
-        ];
+        ] as const;
       }),
     );
     return keyOf(parts);
   });
 
-  return McpUserServers.of({ resolveForThread, resolveServer, sessionKey });
+  const hasCodeModeServers = Effect.fn("McpUserServers.hasCodeModeServers")(function* (input: {
+    readonly projectId: ProjectId;
+    readonly driver: ProviderDriverKind;
+  }) {
+    const current = yield* settings.getSettings.pipe(Effect.option);
+    if (Option.isNone(current)) return false;
+    return enabledFor(current.value, input).some(([, server]) => isMcpCodeModeActive(server));
+  });
+
+  return McpUserServers.of({ resolveForThread, resolveServer, sessionKey, hasCodeModeServers });
 });
 
 export const layer = Layer.effect(McpUserServers, make);

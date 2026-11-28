@@ -23,6 +23,7 @@ import {
   DeviceToolError,
   OrchestratorMcpFailure,
   PreviewAutomationError,
+  ProviderDriverKind,
   ProviderInteractionMode,
   type RunId,
   RuntimeMode,
@@ -43,6 +44,10 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as PullRequestWatchService from "../pullRequest/PullRequestWatchService.ts";
+import * as CodeModeBroker from "../codeMode/broker.ts";
+import { executeCodeModeScript } from "../codeMode/executor.ts";
+import * as McpUserServers from "../mcpServers/McpUserServers.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
 import {
@@ -64,6 +69,8 @@ import { MCP_TOOL_EXPOSURE_HEADER } from "@t3tools/provider-core/server/mcpSessi
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
 import * as PreviewControlsHandlers from "./toolkits/previewControls/handlers.ts";
+import * as CodeModeHandlers from "./toolkits/codeMode/handlers.ts";
+import { CodeModeToolkit } from "./toolkits/codeMode/tools.ts";
 import * as FeedbackHandlers from "./toolkits/feedback/handlers.ts";
 import { FeedbackToolkit } from "./toolkits/feedback/tools.ts";
 import * as Feedback from "../feedback/FeedbackService.ts";
@@ -316,7 +323,48 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   );
   const pullRequests = yield* Effect.serviceOption(PullRequestService.PullRequestService);
   const projections = yield* Effect.serviceOption(ProjectionStore.ProjectionStoreV2);
+  const mcpUserServers = yield* Effect.serviceOption(McpUserServers.McpUserServers);
+  const providerInstances = yield* Effect.serviceOption(
+    ProviderInstanceRegistry.ProviderInstanceRegistry,
+  );
+  const mcpProviderSessions = yield* Effect.serviceOption(McpProviderSessions.McpProviderSessions);
   const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
+  const decodeDriverKind = Schema.decodeUnknownOption(ProviderDriverKind);
+  const codeModeOfThread = Effect.fn("McpHttpServer.codeModeOfThread")(function* (
+    thread: McpInvocationContext.McpThreadCaller,
+  ) {
+    if (
+      Option.isSome(mcpUserServers) &&
+      mcpUserServers.value.hasCodeModeServers !== undefined &&
+      Option.isSome(projections)
+    ) {
+      const shell = yield* projections.value
+        .getThreadShell(thread.threadId)
+        .pipe(Effect.orElseSucceed(() => null));
+      if (shell !== null) {
+        const instance = Option.isSome(providerInstances)
+          ? yield* providerInstances.value
+              .getInstance(thread.providerInstanceId)
+              .pipe(Effect.orElseSucceed(() => undefined))
+          : undefined;
+        const driver =
+          instance?.driverKind ??
+          Option.getOrUndefined(decodeDriverKind(thread.providerInstanceId));
+        if (driver !== undefined) {
+          return yield* mcpUserServers.value
+            .hasCodeModeServers({ projectId: shell.projectId, driver })
+            .pipe(Effect.orElseSucceed(() => false));
+        }
+      }
+    }
+    if (Option.isSome(mcpProviderSessions)) {
+      const session = yield* mcpProviderSessions.value
+        .read(thread.threadId)
+        .pipe(Effect.orElseSucceed(() => undefined));
+      return session?.codeModeEnabled === true;
+    }
+    return false;
+  });
   const computerUse = Option.exists(
     yield* Effect.serviceOption(ComputerUseService.ComputerUseService),
     (service) => service.available,
@@ -397,6 +445,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       limited.thread === undefined
         ? undefined
         : yield* Cache.get(forgeOfThread, limited.thread.threadId);
+    const codeMode = limited.thread === undefined ? false : yield* codeModeOfThread(limited.thread);
     return {
       ...limited,
       linkedEnvironments,
@@ -404,6 +453,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       workflows,
       origin,
       computerUse,
+      ...(codeMode ? { codeMode: true } : {}),
       ...(forge === undefined ? {} : { forge }),
     };
   });
@@ -1713,6 +1763,19 @@ export const layerMilestoneEvents = Layer.effectDiscard(
   Layer.provide(layerWebhookTransport),
 );
 
+export const layerCodeModeToolkit = toolkitRegistration(
+  CodeModeToolkit,
+  McpToolAccess.toLayer(
+    CodeModeToolkit,
+    Effect.map(CodeModeBroker.CodeModeBroker, (broker) =>
+      CodeModeHandlers.makeCodeModeHandlers({
+        broker,
+        executeCode: executeCodeModeScript,
+      }),
+    ),
+  ),
+).pipe(Layer.provide(CodeModeBroker.layer));
+
 export const layer = layerMcpTransport(
-  Layer.mergeAll(layerTools, layerToolSearch, layerMilestoneEvents),
+  Layer.mergeAll(layerTools, layerCodeModeToolkit, layerToolSearch, layerMilestoneEvents),
 );

@@ -310,4 +310,52 @@ describe("SettingsMcpRouteScreen", () => {
       );
     },
   );
+
+  it("shows and toggles Code Mode only for supported GitHub HTTP MCP servers", async () => {
+    mocks.targets = [
+      environment({
+        mcpServers: {
+          github: {
+            name: "GitHub",
+            enabled: true,
+            transport: { type: "http", url: "https://api.githubcopilot.com/mcp/", headers: {} },
+          },
+          docs: {
+            name: "Docs",
+            enabled: true,
+            transport: { type: "http", url: "https://example.com/mcp", headers: {} },
+          },
+        },
+      }),
+    ];
+
+    act(() => root.render(<SettingsMcpRouteScreen />));
+
+    const switches = [...container.querySelectorAll<HTMLButtonElement>('[role="switch"]')];
+    expect(switches.map((el) => el.textContent)).toEqual([
+      "GitHub",
+      "Code Mode (read-only)",
+      "Docs",
+    ]);
+
+    await act(async () => {
+      switches[1]!.click();
+    });
+
+    expect(mocks.updateSettings).toHaveBeenCalledWith({
+      environmentId: "local",
+      input: {
+        patch: {
+          mcpServers: {
+            github: {
+              name: "GitHub",
+              enabled: true,
+              codeMode: true,
+              transport: { type: "http", url: "https://api.githubcopilot.com/mcp/", headers: {} },
+            },
+          },
+        },
+      },
+    });
+  });
 });

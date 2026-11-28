@@ -68,6 +68,26 @@ export type McpHttpTransport = typeof McpHttpTransport.Type;
 export const McpServerTransport = Schema.Union([McpStdioTransport, McpHttpTransport]);
 export type McpServerTransport = typeof McpServerTransport.Type;
 
+const GITHUB_GHE_API_HOST = /^api\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.ghe\.com$/;
+
+/**
+ * Supported GitHub HTTP MCP endpoints for Code Mode:
+ * `https://api.githubcopilot.com/mcp...` and GitHub Enterprise Cloud `https://api.<tenant>.ghe.com/mcp...`.
+ */
+export function isGitHubHttpMcpUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "https:") return false;
+    const host = parsed.hostname.toLowerCase();
+    const isGitHubHost = host === "api.githubcopilot.com" || GITHUB_GHE_API_HOST.test(host);
+    if (!isGitHubHost) return false;
+    const pathname = parsed.pathname.replace(/\/+$/, "");
+    return pathname === "/mcp" || pathname.startsWith("/mcp/");
+  } catch {
+    return false;
+  }
+}
+
 /** One user MCP server, keyed by its `McpServerId` in `ServerSettings.mcpServers`. */
 export const McpServerConfig = Schema.Struct({
   name: Schema.optionalKey(TrimmedNonEmptyString),
@@ -77,8 +97,29 @@ export const McpServerConfig = Schema.Struct({
   providers: Schema.optionalKey(Schema.Array(ProviderDriverKind)),
   /** Tool names providers must not offer; tools the server adds later stay on. */
   disabledTools: Schema.optionalKey(Schema.Array(Schema.String)),
-});
+  /** Opt-in: route supported GitHub HTTP MCP servers through Gustaf's `mcp_discover`/`mcp_execute`. */
+  codeMode: Schema.optionalKey(Schema.Boolean),
+}).check(
+  Schema.makeFilter(
+    (config) =>
+      config.codeMode !== true ||
+      config.transport.type === "http" ||
+      "Code Mode is only supported for HTTP MCP servers.",
+  ),
+);
 export type McpServerConfig = typeof McpServerConfig.Type;
+
+export function supportsMcpCodeMode(
+  config: Pick<McpServerConfig, "transport"> | undefined,
+): boolean {
+  return config?.transport.type === "http" && isGitHubHttpMcpUrl(config.transport.url);
+}
+
+export function isMcpCodeModeActive(
+  config: Pick<McpServerConfig, "transport" | "codeMode"> | undefined,
+): boolean {
+  return config?.codeMode === true && supportsMcpCodeMode(config);
+}
 
 /** Drivers whose sessions honor `disabledTools`; others skip filtered servers. */
 export const MCP_TOOL_FILTER_DRIVERS: ReadonlyArray<ProviderDriverKind> = [

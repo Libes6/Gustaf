@@ -1872,6 +1872,40 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "mcp-discover": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg(
+              "{count, plural, one {Discovered MCP tools {count} time} other {Discovered MCP tools {count} times}}",
+              { count },
+            ),
+          )
+        : resolve(
+            msg(
+              "{count, plural, one {Tried to discover MCP tools {count} time} other {Tried to discover MCP tools {count} times}}",
+              { count },
+            ),
+          );
+      break;
+    }
+    case "mcp-execute": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg(
+              "{count, plural, one {Ran {count} Code Mode script} other {Ran {count} Code Mode scripts}}",
+              { count },
+            ),
+          )
+        : resolve(
+            msg(
+              "{count, plural, one {Tried to run {count} Code Mode script} other {Tried to run {count} Code Mode scripts}}",
+              { count },
+            ),
+          );
+      break;
+    }
   }
   return { label, failedCount };
 }

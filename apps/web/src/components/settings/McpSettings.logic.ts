@@ -1,5 +1,8 @@
 import {
+  isMcpCodeModeActive,
   MCP_TOOL_FILTER_DRIVERS,
+  supportsMcpCodeMode,
+  type McpImportableServer,
   type McpServerConfig,
   type McpServerStatus,
   type McpServerToolSummary,
@@ -22,6 +25,7 @@ export function mcpServerWeight(
   status: Pick<McpServerStatus, "approxTokens" | "tools">,
   config: McpServerConfig | undefined,
 ): { readonly tokens: number } | undefined {
+  if (isMcpCodeModeActive(config)) return undefined;
   const total = status.approxTokens;
   if (total === undefined) return undefined;
   const off = new Set(config?.disabledTools);
@@ -35,10 +39,10 @@ export function mcpServerWeight(
   return { tokens };
 }
 
-/** Which config changes ask for a new status check; switching tools does not. */
+/** Which config changes ask for a new status check; switching tools or Code Mode does not. */
 export function mcpStatusKey(config: McpServerConfig | undefined): string {
   if (config === undefined) return "";
-  const { disabledTools: _disabledTools, ...checked } = config;
+  const { disabledTools: _disabledTools, codeMode: _codeMode, ...checked } = config;
   return JSON.stringify(checked);
 }
 
@@ -121,3 +125,36 @@ export function mcpToolFilterUnsupported(
 /** Codex starts the servers of its own config.toml itself, so Gustaf's switches do not reach them. */
 export const codexLoadsOwnServers = (installed: ReadonlyArray<ProviderDriverKind>): boolean =>
   installed.some((driver) => driver === "codex");
+
+export function withCodeMode(config: McpServerConfig, enabled: boolean): McpServerConfig {
+  const { codeMode: _previous, ...rest } = config;
+  return enabled && supportsMcpCodeMode(config) ? { ...rest, codeMode: true } : rest;
+}
+
+function normalizedHttpEndpoint(url: string): string | undefined {
+  try {
+    const parsed = new URL(url);
+    const pathname = parsed.pathname.replace(/\/+$/, "") || "/";
+    return `${parsed.protocol}//${parsed.host.toLowerCase()}${pathname}${parsed.search}`;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Enabled native CLI entries pointing at the same endpoint as an active Code Mode server. */
+export function nativeDuplicatesForCodeMode(
+  config: McpServerConfig | undefined,
+  nativeServers: ReadonlyArray<McpImportableServer> | null,
+): ReadonlyArray<McpImportableServer> {
+  if (!isMcpCodeModeActive(config) || config?.transport.type !== "http" || nativeServers === null) {
+    return [];
+  }
+  const target = normalizedHttpEndpoint(config.transport.url);
+  if (target === undefined) return [];
+  return nativeServers.filter(
+    (entry) =>
+      entry.enabledInSource &&
+      entry.transport.type === "http" &&
+      normalizedHttpEndpoint(entry.transport.url) === target,
+  );
+}

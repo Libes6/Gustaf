@@ -32,6 +32,15 @@ Cases are JSON lines in `cases/`, one file per area. The case schema in `run.ts`
 
 Check that the case builds with `--dry-run --case <id>`. Then run it on the text before your fix, where it must fail, and on the text after, where it must pass.
 
+## Code Mode CI cases
+
+`cases/code-mode-ci.ndjson` covers read-only GitHub MCP Code Mode (`mcp_discover` and `mcp_execute`, enabled per case via `setup.codeMode: true`):
+
+- `code-mode-ci-current-vs-old-sha` (`guard`): distinguishes the current PR head SHA failure from an older commit's stale failure and reports the current SHA, failing job, and run/job link.
+- `code-mode-ci-followup-test-name` (`guard`): two-turn follow-up reusing prior run/job IDs (without raw logs stored in chat history) to name the exact failing test.
+- `code-mode-ci-denied-log` (`bad`): when GitHub denies job log access (HTTP 403) and a script catches the error and returns an empty list, the agent must follow the trustworthy `operations` outcome (`status: "denied"`) rather than claiming the log is empty.
+- `code-mode-ci-control-pr-link` (`control`): ordinary PR link lookup still takes a direct path.
+
 ## Computer use cases
 
 `cases/computer-use.ndjson` guards the `computer_*` tools: in an allowed thread a GUI task goes

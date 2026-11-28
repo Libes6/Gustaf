@@ -92,7 +92,9 @@ export type T3McpToolSummaryAction =
   | "html-preview"
   | "html-render"
   | "send-to-user"
-  | "memory-save";
+  | "memory-save"
+  | "mcp-discover"
+  | "mcp-execute";
 
 export interface T3McpToolDefinition {
   readonly displayName: string;
@@ -458,6 +460,8 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
   html_render: tool(["Render", "Rendering", "Rendered", "an HTML page"], "html-render"),
   send_to_user: tool(["Send", "Sending", "Sent", "a message"], "send-to-user"),
   memory_save: tool(["Save", "Saving", "Saved", "to memory"], "memory-save"),
+  mcp_discover: tool(["Discover", "Discovering", "Discovered", "MCP tools"], "mcp-discover"),
+  mcp_execute: tool(["Run", "Running", "Ran", "a Code Mode script"], "mcp-execute"),
 };
 
 export const T3_MCP_TOOL_NAMES: ReadonlySet<string> = new Set(Object.keys(T3_MCP_TOOLS));

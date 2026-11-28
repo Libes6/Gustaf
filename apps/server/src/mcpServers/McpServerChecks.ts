@@ -23,14 +23,13 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
-import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as McpHttpClient from "./McpHttpClient.ts";
 import { McpServerAuth } from "./McpServerAuth.ts";
 import * as McpUserServers from "./McpUserServers.ts";
 
@@ -314,75 +313,21 @@ const make = Effect.gen(function* () {
   const startHttp = Effect.fn("McpServerChecks.startHttp")(function* (
     server: Extract<McpUserServers.ResolvedMcpServer, { type: "http" }>,
   ) {
-    let sessionId: string | undefined;
-    let protocolVersion: string | undefined;
-    let nextId = 0;
-    const withHeaders = (request: HttpClientRequest.HttpClientRequest) =>
-      HttpClientRequest.setHeaders(request, {
-        ...server.headers,
-        accept: "application/json, text/event-stream",
-        ...(sessionId === undefined ? {} : { "mcp-session-id": sessionId }),
-        ...(protocolVersion === undefined ? {} : { "mcp-protocol-version": protocolVersion }),
-      });
-    const toFailure = (error: { readonly message: string }) => failed(error.message);
-    const post = Effect.fnUntraced(function* (message: object) {
-      const response = yield* httpClient
-        .execute(
-          HttpClientRequest.post(server.url).pipe(
-            withHeaders,
-            HttpClientRequest.setBody(
-              HttpBody.text(JSON.stringify({ jsonrpc: "2.0", ...message }), "application/json"),
-            ),
-          ),
-        )
-        .pipe(Effect.mapError(toFailure));
-      sessionId = response.headers["mcp-session-id"] ?? sessionId;
-      if (response.status >= 200 && response.status < 300) return response;
-      return yield* response.status === 401
+    const client = yield* McpHttpClient.connectHttpMcp({
+      url: server.url,
+      headers: server.headers,
+    }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient));
+    const toFailure = (error: McpHttpClient.McpHttpClientError): ProbeFailure =>
+      error.reason === "needs-auth"
         ? new ProbeFailure({ status: "needs-auth", detail: "HTTP 401" })
-        : failed(`HTTP ${response.status}`);
-    });
-    // Ending the session is a courtesy; servers expire abandoned ones.
-    yield* Effect.addFinalizer(() =>
-      sessionId === undefined
-        ? Effect.void
-        : httpClient
-            .execute(HttpClientRequest.delete(server.url).pipe(withHeaders))
-            .pipe(Effect.timeout("2 seconds"), Effect.ignore),
-    );
-
+        : failed(
+            error.reason === "rpc-error" && error.rpcMessage !== undefined
+              ? `${error.method ?? "rpc"}: ${error.rpcMessage}`
+              : error.message,
+          );
     return {
-      notify: (method) => post({ method }).pipe(Effect.asVoid),
-      request: Effect.fnUntraced(function* (method, params) {
-        const id = ++nextId;
-        const response = yield* post({ id, method, params });
-        const isEventStream = (response.headers["content-type"] ?? "").includes(
-          "text/event-stream",
-        );
-        const bodies = isEventStream
-          ? response.stream.pipe(
-              Stream.decodeText,
-              Stream.splitLines,
-              Stream.filter((line) => line.startsWith("data:")),
-              Stream.map((line) => line.slice("data:".length).trim()),
-            )
-          : Stream.fromEffect(response.text);
-        const answer = yield* bodies.pipe(
-          Stream.mapError(toFailure),
-          Stream.map((body) => decodeLine(body)),
-          Stream.filter((decoded) => Option.isSome(decoded) && decoded.value.id === id),
-          Stream.runHead,
-          Effect.map(Option.flatten),
-        );
-        if (Option.isNone(answer)) return yield* failed(`${method}: the server sent no answer.`);
-        const result = yield* resultOf(method, answer.value);
-        if (method === "initialize") {
-          const version = (result as { readonly protocolVersion?: unknown } | null)
-            ?.protocolVersion;
-          protocolVersion = typeof version === "string" ? version : PROTOCOL_VERSION;
-        }
-        return result;
-      }),
+      notify: (method) => client.notify(method).pipe(Effect.mapError(toFailure)),
+      request: (method, params) => client.request(method, params).pipe(Effect.mapError(toFailure)),
     } satisfies JsonRpc;
   });
 

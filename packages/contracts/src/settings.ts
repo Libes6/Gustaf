@@ -27,7 +27,12 @@ import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
 import { UsageModelFilter } from "./usage.ts";
 import { SecretProviderId, SecretProviderSlug } from "./secretReference.ts";
 import { containsSecretReference, SettingsSecretValue } from "./settingsSecretValue.ts";
-import { McpServerConfig, McpServerId, ProjectMcpServerOverride } from "./mcpServer.ts";
+import {
+  McpServerConfig,
+  McpServerId,
+  ProjectMcpServerOverride,
+  supportsMcpCodeMode,
+} from "./mcpServer.ts";
 import { EnvironmentMachineKind, ThreadEnvMode, WorktreeSubmodules } from "./environment.ts";
 import { KeybindingShortcut } from "./keybindings.ts";
 import {
@@ -2063,6 +2068,13 @@ export function keepAwakeModePatch(mode: KeepAwakeMode): KeepAwakeSettings {
 /** The theme service sets theme defaults after it validates them, so clients cannot. */
 export const ClientServerSettingsPatch = ServerSettingsPatch.mapFields(
   Struct.omit(["defaultTheme", "defaultThemeSetAt", "defaultAppearance", "defaultAppearanceSetAt"]),
+).check(
+  Schema.makeFilter(
+    (patch) =>
+      Object.values(patch.mcpServers ?? {}).every(
+        (entry) => entry == null || entry.codeMode !== true || supportsMcpCodeMode(entry),
+      ) || "Code Mode is only supported for GitHub HTTP MCP servers.",
+  ),
 );
 
 /** The host runs saved project scripts, some without anyone asking: on worktree creation and on settle. */

@@ -63,6 +63,9 @@ import * as McpToolAccess from "./McpToolAccess.ts";
 import * as McpToolAccessTestkit from "./McpToolAccess.testkit.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
+import * as McpUserServers from "../mcpServers/McpUserServers.ts";
+import * as CodeModeHandlers from "./toolkits/codeMode/handlers.ts";
+import { CodeModeToolkit } from "./toolkits/codeMode/tools.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import * as PreviewAutomationBroker from "./PreviewAutomationBroker.ts";
 import { FEEDBACK_CLI_CLIENT_LABEL } from "../feedback/FeedbackReport.ts";
@@ -2031,6 +2034,121 @@ it.effect(
         expect(
           noForgeTools.filter((name) => name.startsWith("pull_request_") || name.startsWith("ci_")),
         ).toEqual([]);
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect(
+  "lists mcp_discover and mcp_execute only to threads with an active Code Mode MCP server",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const threadScopeFor = (token: string): McpInvocationContext.McpThreadInvocationScope => ({
+          environmentId,
+          requestNamespace: token,
+          thread: {
+            threadId: ThreadId.make(`thread-${token}`),
+            providerSessionId: token,
+            providerInstanceId: ProviderInstanceId.make("codex"),
+          },
+          client: undefined,
+          capabilities: new Set(),
+          issuedAt: 1,
+        });
+        const outsideScope: McpInvocationContext.McpInvocationScope = {
+          environmentId,
+          requestNamespace: "outside-code-mode",
+          thread: undefined,
+          client: {
+            sessionId: "outside-session",
+            label: "Outside Client",
+            access: "read-only",
+          },
+          capabilities: new Set(),
+          issuedAt: 1,
+        };
+        const scopes = new Map<string, McpInvocationContext.McpInvocationScope>([
+          ["codeModeOn", threadScopeFor("codeModeOn")],
+          ["codeModeOff", threadScopeFor("codeModeOff")],
+          ["outsideToken", outsideScope],
+        ]);
+        const codeModeRegistration = McpHttpServer.toolkitRegistration(
+          CodeModeToolkit,
+          McpToolAccess.toLayer(
+            CodeModeToolkit,
+            CodeModeHandlers.makeCodeModeHandlers({
+              broker: {
+                discover: () => Effect.succeed({ tools: [], totalMatched: 0, truncated: false }),
+                call: () => Effect.succeed(null),
+              },
+              executeCode: async () => null,
+            }),
+          ),
+        );
+        const serverLayer = McpHttpServer.layerMcpTransport(codeModeRegistration).pipe(
+          Layer.provide(ServerSettings.layerTest()),
+          Layer.provide(
+            Layer.mock(McpSessionRegistry.McpSessionRegistry)({
+              resolve: (token) => Effect.succeed(scopes.get(token)),
+            }),
+          ),
+          Layer.provide(
+            Layer.mergeAll(
+              McpToolAccessTestkit.liveThreadsLayer,
+              Layer.mock(McpUserServers.McpUserServers)({
+                hasCodeModeServers: ({ projectId }) =>
+                  Effect.succeed(projectId === "project-codeModeOn"),
+              }),
+              Layer.mock(ProjectionStore.ProjectionStoreV2)({
+                getThreadShell: (threadId) =>
+                  Effect.succeed({
+                    projectId: ProjectId.make(threadId.replace("thread-", "project-")),
+                  } as never),
+              }),
+              NodeServices.layer,
+              NodeCrypto.layer,
+            ),
+          ),
+        );
+        yield* HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
+          Layer.build,
+        );
+        const httpClient = yield* HttpClient.HttpClient;
+        const listedTools = (token: string) =>
+          Effect.gen(function* () {
+            const headers = {
+              accept: "application/json, text/event-stream",
+              authorization: `Bearer ${token}`,
+            };
+            const initialize = yield* httpClient.post("/mcp", {
+              headers,
+              body: HttpBody.text(
+                `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"1.0.0"}}}`,
+                "application/json",
+              ),
+            });
+            const response = yield* httpClient.post("/mcp", {
+              headers: {
+                ...headers,
+                "mcp-session-id": initialize.headers["mcp-session-id"]!,
+                "mcp-protocol-version": "2025-06-18",
+              },
+              body: HttpBody.text(
+                JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }),
+                "application/json",
+              ),
+            });
+            const body = (yield* response.json) as {
+              readonly result: { readonly tools: ReadonlyArray<{ readonly name: string }> };
+            };
+            return body.result.tools.map((tool) => tool.name);
+          });
+
+        expect(yield* listedTools("codeModeOn")).toEqual(
+          expect.arrayContaining(["mcp_discover", "mcp_execute"]),
+        );
+        expect(yield* listedTools("codeModeOff")).toEqual([]);
+        expect(yield* listedTools("outsideToken")).toEqual([]);
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
