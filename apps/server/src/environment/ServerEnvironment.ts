@@ -249,6 +249,7 @@ export const make = Effect.gen(function* () {
       worktreeInventory: true,
       settledWorktreeCleanup: true,
       worktreesDirectory: true,
+      antigravityCliQuotaTracking: true,
       ...(hostPlatform === "darwin" ? { fastWorktreeCheckout: true } : {}),
       threadAutoSettlementScope: true,
       threadRestartContinuation: true,

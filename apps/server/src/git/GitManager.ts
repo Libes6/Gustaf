@@ -143,6 +143,8 @@ export interface GitCreatePullRequestResult {
   readonly baseBranch: string;
   readonly headBranch: string;
   readonly title: string;
+  /** False when labels were asked for and could not be added; the pull request is open anyway. */
+  readonly labelsAdded?: boolean;
 }
 
 export class GitManager extends Context.Service<
@@ -211,6 +213,7 @@ export class GitManager extends Context.Service<
        * without private pull requests.
        */
       readonly private?: boolean | undefined;
+      readonly labels?: ReadonlyArray<string> | undefined;
     }) => Effect.Effect<GitCreatePullRequestResult, GitManagerServiceError>;
     readonly subscribePullRequestStateChanges: Effect.Effect<
       Stream.Stream<ThreadPullRequestKey>,
@@ -3130,7 +3133,25 @@ export const make = Effect.gen(function* () {
         detail: "Opened the pull request, but the host does not list it yet to make it a draft.",
       });
     }
-    return result;
+    if (input.labels === undefined) return result;
+    const project = yield* projects.getShell(input.projectId).pipe(
+      Effect.map(Option.getOrUndefined),
+      Effect.orElseSucceed(() => undefined),
+    );
+    const key = createdPullRequestKey({ pr: result }, project?.repositoryIdentity);
+    const labelsAdded =
+      key !== null &&
+      (yield* pullRequests
+        .setLabels({ projectId: input.projectId, ...key, labels: input.labels, applied: true })
+        .pipe(
+          Effect.as(true),
+          Effect.catch((cause) =>
+            Effect.logWarning("GitManager.createPullRequest labels failed", {
+              errorTag: cause._tag,
+            }).pipe(Effect.as(false)),
+          ),
+        ));
+    return { ...result, labelsAdded };
   });
 
   /** A retry after a failed draft finds the PR it opened, so an open one is checked too. */

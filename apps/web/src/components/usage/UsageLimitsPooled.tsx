@@ -32,9 +32,10 @@ import {
 } from "react";
 
 import { ensureLocalApi } from "../../localApi";
-import { usePrimarySettings } from "../../hooks/useSettings";
+import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
+import { quotaNameKey } from "../chat/ThreadDetailsUsage.logic";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { providerClients } from "../settings/providerDriverMeta";
 import { RedactedSensitiveText } from "../settings/RedactedSensitiveText";
@@ -668,7 +669,15 @@ function PoolWindowCard({
   );
 }
 
-function PoolSection({ pool, now }: { readonly pool: LimitPool; readonly now: number }) {
+function PoolSection({
+  pool,
+  now,
+  names,
+}: {
+  readonly pool: LimitPool;
+  readonly now: number;
+  readonly names: Readonly<Record<string, string>>;
+}) {
   const color = barColor(pool.driver);
   const label = providerClients.get(pool.driver)?.label ?? String(pool.driver);
   const windows = displayLimitWindows(pool);
@@ -686,6 +695,18 @@ function PoolSection({ pool, now }: { readonly pool: LimitPool; readonly now: nu
         {label}
       </h2>
       {windows.map((window) => {
+        const memberNames = window.members.map(({ account, window: memberWindow }) => {
+          const target = account.redeem;
+          if (account.environments.length !== 1 || !target || !("instanceId" in target.input)) {
+            return undefined;
+          }
+          return names[
+            quotaNameKey(target.environmentId, target.input.instanceId, "instance", memberWindow.id)
+          ];
+        });
+        const custom = memberNames.every((name) => name === memberNames[0])
+          ? memberNames[0]
+          : undefined;
         const details =
           pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool, m) : undefined;
         return (
@@ -694,7 +715,7 @@ function PoolSection({ pool, now }: { readonly pool: LimitPool; readonly now: nu
             pool={window}
             color={color}
             now={now}
-            label={details?.label}
+            label={custom ?? details?.label}
             description={details?.description}
           />
         );
@@ -712,6 +733,7 @@ export function UsageLimitsPooled({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const names = useClientSettings((settings) => settings.threadDetailsQuotaNames);
   const [segmentPopover] = useState(() => PopoverCreateHandle<SegmentPayload>());
   const segmentPopoverActions = useRef<PopoverPrimitive.Root.Actions | null>(null);
   const pools = collectLimitPools(collectLimitAccounts(presentations), now);
@@ -731,7 +753,7 @@ export function UsageLimitsPooled({
       <SegmentPopoverContext value={segmentPopover}>
         {pools.map((pool) => (
           <Fragment key={pool.driver}>
-            <PoolSection pool={pool} now={now} />
+            <PoolSection pool={pool} now={now} names={names} />
           </Fragment>
         ))}
       </SegmentPopoverContext>
@@ -759,7 +781,18 @@ export function UsageLimitsPooled({
                   key={window.id}
                   className="flex justify-between gap-3 text-sm text-muted-foreground"
                 >
-                  <span>{window.label}</span>
+                  <span>
+                    {(account.providerInstanceId &&
+                      names[
+                        quotaNameKey(
+                          source.environmentId,
+                          account.providerInstanceId,
+                          "http",
+                          JSON.stringify([source.id, account.id, window.id]),
+                        )
+                      ]) ||
+                      window.label}
+                  </span>
                   <span>
                     {gt("{remaining}% left", { remaining: remainingPercent(window) })}
                     {window.resetsAt ? ` · ${formatResetsIn(window, now, m) ?? ""}` : ""}

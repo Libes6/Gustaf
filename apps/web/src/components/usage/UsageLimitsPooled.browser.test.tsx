@@ -1,4 +1,5 @@
 import {
+  DEFAULT_CLIENT_SETTINGS,
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -10,6 +11,8 @@ import { describe, expect, it } from "vite-plus/test";
 import "~/index.css";
 
 import { render } from "../../../test/render";
+import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
+import { quotaNameKey } from "../chat/ThreadDetailsUsage.logic";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
 
 const checkedAt = "2026-10-25T16:00:00.000Z";
@@ -101,4 +104,43 @@ describe("UsageLimitsPooled next refill", () => {
     );
     await expect.element(screen.getByText(/^↻ \+\d+%$/)).not.toBeInTheDocument();
   });
+});
+
+it("uses the sidebar quota name on the usage page for the same environment and instance", async () => {
+  const previous = getClientSettings();
+  using settings = new DisposableStack();
+  settings.defer(() => __setClientSettingsForTests(previous));
+  const environmentId = EnvironmentId.make("desk");
+  const provider = managedChatGpt("work", "Codex");
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    threadDetailsQuotaNames: {
+      [quotaNameKey(environmentId, provider.instanceId, "instance", "weekly")]: "Work week",
+    },
+  });
+  const presentations = new Map([
+    [
+      environmentId,
+      {
+        entry: { target: { label: "Desk" } },
+        serverConfig: {
+          providers: [
+            {
+              ...provider,
+              usageLimits: {
+                checkedAt,
+                windows: [
+                  { id: "weekly", kind: "weekly" as const, label: "Weekly", usedPercent: 41 },
+                ],
+              },
+            },
+          ],
+        },
+      },
+    ],
+  ]);
+  await using screen = await render(
+    <UsageLimitsPooled presentations={presentations} now={Date.parse(checkedAt)} />,
+  );
+  await expect.element(screen.getByText("Work week", { exact: true })).toBeVisible();
 });

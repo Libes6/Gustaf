@@ -316,8 +316,12 @@ access to the environment and is not available on Windows.
 
 To choose what the thread details card shows, right-click the card or open
 **Settings → Appearance → Thread details**. Hidden rows keep their keyboard
-shortcuts, such as Open in editor and project scripts. **Reset to default** brings
+shortcuts, such as Open in editor and project scripts. Drag a block by its grip to change its order.
+**Reset to default** brings
 back the standard rows.
+
+On web and desktop, open **Settings → Appearance → Sidebar thread rows → Customize**
+to choose which items appear on each line. On mobile, open **Settings → Thread rows**.
 
 ## Open a thread beside the one you are in
 

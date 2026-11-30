@@ -1,7 +1,16 @@
+import { closestCenter, DndContext, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
+import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
+import {
+  arrayMove,
+  SortableContext,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { GripVerticalIcon } from "lucide-react";
 import type {
+  EnvironmentId,
   ProviderInstanceId,
   ServerProvider,
-  ServerProviderUsageLimits,
   ServerProviderUsageWindow,
   UsageLimitSourceSnapshots,
 } from "@t3tools/contracts";
@@ -14,20 +23,39 @@ import {
 import { formatDuration, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import { Link } from "@tanstack/react-router";
 import { msg, useGT, useLocale, useMessages } from "gt-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
-import { usePrimarySettings } from "../../hooks/useSettings";
+import {
+  persistClientSettingsUpdate,
+  useClientSettings,
+  usePrimarySettings,
+} from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
 import { formatContextWindowTokens } from "../../lib/contextWindow";
 import { cn } from "../../lib/utils";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
+import { Checkbox } from "../ui/checkbox";
+import { Button } from "../ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+  DialogTrigger,
+} from "../ui/dialog";
+import { Input } from "../ui/input";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import {
   nextPoolReset,
   poolSources,
+  quotaNameKey,
   resolveThreadDetailsLimits,
   resolveThreadHttpQuotas,
 } from "./ThreadDetailsUsage.logic";
@@ -54,64 +82,347 @@ function limitTone(left: number): UsageTone {
   return null;
 }
 
-/** The selected provider's limit windows. Each row reads as share spent or left, per the limits display setting, and opens the usage page. */
 export function ThreadDetailsUsage({
+  environmentId,
   providerInstanceId,
   model,
   providers,
   sources,
-}: Omit<ThreadDetailsUsageInput, "contextWindow">) {
+}: Omit<ThreadDetailsUsageInput, "contextWindow"> & { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
+  const m = useMessages();
+  const scope = JSON.stringify([environmentId, providerInstanceId]);
+  const order = useClientSettings((settings) => settings.threadDetailsQuotaOrder[scope]);
+  const hidden = useClientSettings((settings) => settings.threadDetailsHiddenQuotas);
+  const names = useClientSettings((settings) => settings.threadDetailsQuotaNames);
   const nowMinute = useNowMinute();
   const now = Date.parse(`${nowMinute}:00Z`);
   const resolved = resolveThreadDetailsLimits(providerInstanceId, model, providers, sources, now);
   const quotas = resolveThreadHttpQuotas(providerInstanceId, sources);
-  if (!resolved && quotas.length === 0) return null;
+  const notice = resolved?.kind === "instance" ? limitsNotice(resolved.limits, m) : null;
+  const scopedKey = (kind: "instance" | "pool" | "http", id: string) =>
+    quotaNameKey(environmentId, providerInstanceId, kind, id);
+  const rows = [
+    ...(resolved?.kind === "pool"
+      ? resolved.windows.map((window) => ({
+          kind: "pool" as const,
+          key: scopedKey("pool", window.id),
+          window,
+        }))
+      : resolved?.kind === "instance" && !notice
+        ? resolved.limits.windows.map((window) => ({
+            kind: "window" as const,
+            key: scopedKey("instance", window.id),
+            window,
+            accountLabel: resolved.limits.displayOnly
+              ? resolved.limits.stale
+                ? gt("Antigravity CLI account · Last report")
+                : gt("Antigravity CLI account")
+              : undefined,
+          }))
+        : []),
+    ...quotas.map((quota) => ({
+      ...quota,
+      kind: "window" as const,
+      key: scopedKey("http", quota.key),
+    })),
+  ];
+  if (!resolved && rows.length === 0) return null;
+  const orderedRows = orderQuotaRows(rows, order);
+  const visibleRows = orderedRows.filter((row) => !hidden.includes(row.key));
 
   return (
     <ThreadDetailsSection
       headingId="thread-details-usage-heading"
       title={gt("Usage limits")}
-      showHeading={false}
+      showHeading={rows.length > 0}
+      actions={
+        rows.length > 0 ? (
+          <QuotaNamesDialog
+            key={scope}
+            scope={scope}
+            rows={orderedRows}
+            names={names}
+            hidden={hidden}
+          />
+        ) : null
+      }
     >
       <div className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-3 text-xs">
-        {resolved?.kind === "pool"
-          ? resolved.windows.map((window) => <PoolRow key={window.id} window={window} now={now} />)
-          : resolved &&
-            (quotas.length === 0 || limitsNotice(resolved.limits) === null) && (
-              <InstanceRows limits={resolved.limits} now={now} />
-            )}
-        {quotas.map(({ key, accountLabel, window }) => (
-          <LimitRow key={key} window={window} now={now} accountLabel={accountLabel} />
-        ))}
+        {notice && rows.length === 0 ? (
+          <UsageRow
+            label={gt("Limits", { $context: "usage limits row label" })}
+            fill={null}
+            tone={null}
+            value={gt("Unavailable")}
+            tooltip={<span className="text-foreground">{notice}</span>}
+            opensUsage
+          />
+        ) : null}
+        {rows.length > 0 && visibleRows.length === 0 ? (
+          <span className="col-span-3 px-2.5 text-muted-foreground">
+            {gt("All limits are hidden")}
+          </span>
+        ) : null}
+        {visibleRows.map((row) =>
+          row.kind === "pool" ? (
+            <PoolRow
+              key={row.key}
+              window={{ ...row.window, label: names[row.key] || row.window.label }}
+              now={now}
+            />
+          ) : (
+            <LimitRow
+              key={row.key}
+              window={{ ...row.window, label: names[row.key] || row.window.label }}
+              now={now}
+              accountLabel={row.accountLabel}
+            />
+          ),
+        )}
       </div>
     </ThreadDetailsSection>
   );
 }
 
-function InstanceRows({
-  limits,
-  now,
+type EditableQuota = {
+  readonly key: string;
+  readonly window: { readonly label: string };
+  readonly accountLabel?: string | undefined;
+};
+
+function orderQuotaRows<T extends EditableQuota>(rows: readonly T[], order?: readonly string[]) {
+  if (!order?.length) return rows;
+  const remaining = new Map(rows.map((row) => [row.key, row]));
+  const ordered = order.flatMap((key) => {
+    const row = remaining.get(key);
+    remaining.delete(key);
+    return row ? [row] : [];
+  });
+  return [...ordered, ...remaining.values()];
+}
+
+function QuotaNamesDialog({
+  scope,
+  rows,
+  names,
+  hidden,
 }: {
-  readonly limits: ServerProviderUsageLimits;
-  readonly now: number;
+  readonly scope: string;
+  readonly rows: readonly EditableQuota[];
+  readonly names: Readonly<Record<string, string>>;
+  readonly hidden: readonly string[];
 }) {
   const gt = useGT();
-  const m = useMessages();
-  const notice = limitsNotice(limits, m);
-  if (notice) {
-    return (
-      <UsageRow
-        label={gt("Limits", { $context: "usage limits row label" })}
-        fill={null}
-        tone={null}
-        value={gt("Unavailable")}
-        tooltip={<span className="text-foreground">{notice}</span>}
-        opensUsage
-      />
-    );
-  }
-  return limits.windows.map((window) => <LimitRow key={window.id} window={window} now={now} />);
+  const [open, setOpen] = useState(false);
+  const [draftOrder, setDraftOrder] = useState<string[] | null>(null);
+  const orderedRows = orderQuotaRows(rows, draftOrder ?? undefined);
+  const ids = orderedRows.map((row) => row.key);
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
+  const moveQuota = (key: string, to: number) => {
+    const from = ids.indexOf(key);
+    if (from >= 0 && to >= 0 && to < ids.length && to !== from) {
+      setDraftOrder(arrayMove(ids, from, to));
+    }
+  };
+  const [saving, setSaving] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (saving) return;
+        setSaveFailed(false);
+        if (next) setDraftOrder(null);
+        setOpen(next);
+      }}
+    >
+      <DialogTrigger render={<Button variant="ghost" size="xs" />}>
+        {gt("Customize limits")}
+      </DialogTrigger>
+      <DialogPopup>
+        <form
+          className="flex min-h-0 flex-col"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const values = new FormData(event.currentTarget);
+            if (saving) return;
+            const changes = rows.flatMap(({ key, window }) => {
+              const value = values.get(key);
+              if (typeof value !== "string" || value === (names[key] ?? "")) return [];
+              const name = value.trim();
+              return [{ key, name: name === window.label ? "" : name }];
+            });
+            const visibilityChanges = rows.flatMap(({ key }) => {
+              if (!values.has(`visibility:${key}`)) return [];
+              const hide = !values.has(`shown:${key}`);
+              return hide === hidden.includes(key) ? [] : [{ key, hide }];
+            });
+            if (changes.length === 0 && visibilityChanges.length === 0 && !draftOrder) {
+              setOpen(false);
+              return;
+            }
+            setSaving(true);
+            setSaveFailed(false);
+            void persistClientSettingsUpdate((current) => {
+              const next = { ...current.threadDetailsQuotaNames };
+              for (const { key, name } of changes) {
+                if (name) next[key] = name;
+                else delete next[key];
+              }
+              const nextHidden = new Set(current.threadDetailsHiddenQuotas);
+              for (const { key, hide } of visibilityChanges) {
+                if (hide) nextHidden.add(key);
+                else nextHidden.delete(key);
+              }
+              const previousOrder = current.threadDetailsQuotaOrder[scope] ?? [];
+              const currentIds = new Set(ids);
+              const reordered = [...ids];
+              const nextOrder = previousOrder.map((key) =>
+                currentIds.has(key) ? (reordered.shift() ?? key) : key,
+              );
+              return {
+                ...current,
+                threadDetailsQuotaNames: next,
+                threadDetailsHiddenQuotas: [...nextHidden],
+                threadDetailsQuotaOrder: draftOrder
+                  ? { ...current.threadDetailsQuotaOrder, [scope]: [...nextOrder, ...reordered] }
+                  : current.threadDetailsQuotaOrder,
+              };
+            }).then(
+              () => {
+                setSaving(false);
+                setOpen(false);
+              },
+              () => {
+                setSaving(false);
+                setSaveFailed(true);
+              },
+            );
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>{gt("Customize limits")}</DialogTitle>
+            <DialogDescription>
+              {gt(
+                "Changes apply to this card on this device. Clear a name to restore the original.",
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogPanel>
+            <DndContext
+              sensors={sensors}
+              collisionDetection={closestCenter}
+              modifiers={[restrictToVerticalAxis]}
+              onDragEnd={({ active, over }) => {
+                if (!over || active.id === over.id) return;
+                moveQuota(String(active.id), ids.indexOf(String(over.id)));
+              }}
+            >
+              <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+                <div className="space-y-3">
+                  {orderedRows.map((row, index) => (
+                    <QuotaEditorRow
+                      key={row.key}
+                      row={row}
+                      name={names[row.key]}
+                      shown={!hidden.includes(row.key)}
+                      disabled={saving}
+                      onKeyboardMove={(direction) => moveQuota(row.key, index + direction)}
+                    />
+                  ))}
+                </div>
+              </SortableContext>
+            </DndContext>
+          </DialogPanel>
+          <DialogFooter>
+            <DialogClose render={<Button type="button" variant="ghost" />}>
+              {gt("Cancel")}
+            </DialogClose>
+            {saveFailed ? (
+              <span role="alert" className="text-sm text-error-foreground">
+                {gt("Could not save limit settings.")}
+              </span>
+            ) : null}
+            <Button type="submit" disabled={saving}>
+              {gt("Save")}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
+function QuotaEditorRow({
+  row,
+  name,
+  shown,
+  disabled,
+  onKeyboardMove,
+}: {
+  readonly row: EditableQuota;
+  readonly name: string | undefined;
+  readonly shown: boolean;
+  readonly disabled: boolean;
+  readonly onKeyboardMove: (direction: number) => void;
+}) {
+  const gt = useGT();
+  const { transform, transition, isDragging, setNodeRef, setActivatorNodeRef, listeners } =
+    useSortable({ id: row.key, disabled });
+  const label = row.accountLabel ? `${row.accountLabel} · ${row.window.label}` : row.window.label;
+  return (
+    <div
+      ref={setNodeRef}
+      className={cn(
+        "relative grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1 rounded-md",
+        isDragging && "z-10 bg-popover",
+      )}
+      style={{
+        transform: transform ? `translate3d(0, ${transform.y}px, 0)` : undefined,
+        transition,
+      }}
+    >
+      <Button
+        ref={setActivatorNodeRef}
+        type="button"
+        variant="ghost"
+        size="icon"
+        className="row-span-2 touch-none cursor-grab"
+        aria-label={gt("Move {limit}", { limit: label })}
+        disabled={disabled}
+        {...listeners}
+        aria-keyshortcuts="ArrowUp ArrowDown"
+        onKeyDown={(event) => {
+          if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+          event.preventDefault();
+          onKeyboardMove(event.key === "ArrowUp" ? -1 : 1);
+        }}
+      >
+        <GripVerticalIcon />
+      </Button>
+      <label className="grid gap-1.5 text-sm">
+        <span>{label}</span>
+        <Input
+          name={row.key}
+          defaultValue={name}
+          placeholder={row.window.label}
+          maxLength={80}
+          readOnly={disabled}
+        />
+      </label>
+      <label className="flex items-center gap-2 text-xs text-muted-foreground">
+        <input type="hidden" name={`visibility:${row.key}`} value="1" />
+        <Checkbox
+          name={`shown:${row.key}`}
+          defaultChecked={shown}
+          disabled={disabled}
+          aria-label={gt("Show {limit}", { limit: label })}
+        />
+        {gt("Show in card")}
+      </label>
+    </div>
+  );
 }
 
 /** The thread's context window. The bar fills as context is used; the tick marks auto-compaction. */
@@ -188,7 +499,7 @@ function LimitRow({
 }: {
   readonly window: ServerProviderUsageWindow;
   readonly now: number;
-  readonly accountLabel?: string;
+  readonly accountLabel?: string | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();

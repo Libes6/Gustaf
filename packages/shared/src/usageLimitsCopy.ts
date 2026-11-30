@@ -103,6 +103,15 @@ export function collectLimitNotices(
       const notice = limits ? limitsNotice(limits, resolve) : null;
       const name = provider.displayName?.trim() || String(provider.driver);
       if (notice) notices.add(`${label(environmentLabel, name)}: ${notice}`);
+      if (limits?.stale) {
+        notices.add(
+          resolve(
+            msg("{provider}: Could not refresh limits. Showing the last report.", {
+              provider: label(environmentLabel, name),
+            }),
+          ),
+        );
+      }
     }
     for (const source of presentation.serverConfig?.usageLimitSources ?? []) {
       if (source.error) {

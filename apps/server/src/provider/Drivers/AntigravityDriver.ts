@@ -1,6 +1,7 @@
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import {
   AntigravitySettings,
+  defaultInstanceIdForDriver,
   ProviderDriverKind,
   ProviderSetupError,
   RuntimeMode,
@@ -15,6 +16,7 @@ import {
 } from "@t3tools/shared/nodeRuntime";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -27,7 +29,6 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import { HttpClient } from "effect/http";
 import * as AcpErrors from "effect-acp/errors";
 
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
@@ -38,6 +39,7 @@ import {
 import { makeAntigravityAuth, type AntigravityAuth } from "../AntigravityAuth.ts";
 import * as AntigravityInstallation from "../AntigravityInstallation.ts";
 import { brokenRuntimeError } from "../providerCompatibility.ts";
+import { parseAntigravityCliQuota } from "../antigravityCliQuota.ts";
 import * as AntigravityUsage from "./AntigravityUsage.ts";
 import {
   antigravityAuthConfigIssue,
@@ -71,7 +73,6 @@ import {
 import { makeAcpNativeLoggerFactory } from "@t3tools/provider-acp/server/nativeLogging";
 import { ProviderDriverError } from "../Errors.ts";
 import { makeAntigravityProvider } from "../AntigravityProvider.ts";
-import { makeAntigravityUsageProbe } from "../antigravityUsageLimits.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as ModelCatalog from "@t3tools/provider-core/server/ModelCatalog";
 import {
@@ -115,7 +116,6 @@ export type AntigravityDriverEnv =
   | Digest.Digest
   | SecureRandom.SecureRandom
   | FileSystem.FileSystem
-  | HttpClient.HttpClient
   | IdAllocator.IdAllocatorV2
   | McpProviderSessions.McpProviderSessions
   | ModelCatalog.ModelCatalog
@@ -143,7 +143,6 @@ export const AntigravityDriver: ProviderDriver<
     const digest = yield* Digest.Digest;
     const random = yield* SecureRandom.SecureRandom;
     const fileSystem = yield* FileSystem.FileSystem;
-    const httpClient = yield* HttpClient.HttpClient;
     const path = yield* Path.Path;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const host = yield* ProviderHost.ProviderHost;
@@ -527,11 +526,7 @@ export const AntigravityDriver: ProviderDriver<
     const authFlow: AntigravityAuth = yield* makeAntigravityAuth({
       instanceId,
       makeRuntime: makeDisposableRuntime,
-      // A new sign-in may be another account; drop any in-flight quota read first.
-      onAuthenticated: (started, runtime) =>
-        Effect.suspend(() => provider.onSignedIn).pipe(
-          Effect.andThen(publishCatalog(started, runtime)),
-        ),
+      onAuthenticated: publishCatalog,
       onSignedOut: Effect.suspend(() => provider.onSignedOut),
       usesBrowser: antigravityAuthUsesBrowser(auth.authMethod),
       codeLogin,
@@ -576,21 +571,50 @@ export const AntigravityDriver: ProviderDriver<
       };
     });
 
-    const usage = yield* makeAntigravityUsageProbe({
-      profileDirectory,
-      authMethod: auth.authMethod,
-    }).pipe(
-      Effect.provideService(FileSystem.FileSystem, fileSystem),
-      Effect.provideService(Path.Path, path),
-      Effect.provideService(Digest.Digest, digest),
-      Effect.provideService(HttpClient.HttpClient, httpClient),
+    const quotaTrackingEnabled = host.settings.get.pipe(
+      Effect.map((settings) => settings.antigravityCliQuotaTracking),
+      Effect.orElseSucceed(() => false),
     );
+    const cliEnvironment = yield* HostProcess.Environment;
+    const [readCachedCliQuota, invalidateCliQuota] = yield* Effect.gen(function* () {
+      const executable = yield* installation.acquire(settings.binaryPath, processEnvironment);
+      const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "gustaf-agy-quota-" });
+      const stdout = yield* spawner.string(
+        ChildProcess.make(
+          executable.executablePath,
+          ["--output-format", "json", "--print-timeout", "8s", "-p", "/usage"],
+          {
+            cwd,
+            env: { ...cliEnvironment, BROWSER: "false", AGY_CLI_DISABLE_AUTO_UPDATE: "1" },
+            extendEnv: false,
+            stdin: "ignore",
+            shell: false,
+          },
+        ),
+      );
+      const windows = parseAntigravityCliQuota(stdout);
+      return windows.length > 0
+        ? { checkedAt: DateTime.formatIso(yield* DateTime.now), windows, displayOnly: true }
+        : null;
+    }).pipe(
+      Effect.scoped,
+      Effect.timeout("12 seconds"),
+      Effect.orElseSucceed(() => null),
+      Effect.cachedInvalidateWithTTL("5 minutes"),
+    );
+    const readCliQuota = Effect.gen(function* () {
+      if (!(yield* quotaTrackingEnabled)) return undefined;
+      const result = yield* readCachedCliQuota;
+      return (yield* quotaTrackingEnabled) ? result : undefined;
+    });
+
     const provider = yield* makeAntigravityProvider(settings, {
       environment: processEnvironment,
       stampIdentity: classifyModels,
+      ...(instanceId === defaultInstanceIdForDriver(DRIVER) && auth.authMethod === "oauth-personal"
+        ? { readCliQuota }
+        : {}),
       probe,
-      probeUsage: usage.probe,
-      clearUsage: usage.clear,
       auth: { type: auth.authMethod, label: antigravityAuthLabel(auth.authMethod) },
       ...(rememberedRuntimeModes ? { rememberedRuntimeModes } : {}),
       rememberRuntimeModes: (modes) =>
@@ -618,6 +642,20 @@ export const AntigravityDriver: ProviderDriver<
           }),
       ),
     );
+    if (instanceId === defaultInstanceIdForDriver(DRIVER) && auth.authMethod === "oauth-personal") {
+      const settingsChanges = yield* host.settings.subscribe;
+      yield* Stream.fromEffect(quotaTrackingEnabled).pipe(
+        Stream.concat(
+          settingsChanges.pipe(Stream.map((settings) => settings.antigravityCliQuotaTracking)),
+        ),
+        Stream.changes,
+        Stream.drop(1),
+        Stream.runForEach(() =>
+          invalidateCliQuota.pipe(Effect.andThen(provider.snapshot.refresh), Effect.ignore),
+        ),
+        Effect.forkScoped,
+      );
+    }
     const defaultModel = currentCatalog.pipe(Effect.map((catalog) => catalog?.defaultChatModel));
     const orchestrationAdapter = yield* makeAntigravityAdapterV2({
       instanceId,

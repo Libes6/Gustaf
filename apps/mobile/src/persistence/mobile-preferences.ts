@@ -172,6 +172,8 @@ export interface Preferences {
   readonly toolCallVisibility?: ToolCallVisibility;
   /** Limit widgets show the share used or remaining. Unset means used. */
   readonly usageLimitsDisplay?: UsageLimitsDisplay;
+  /** Thread list card layout, stored like the web client's `sidebarRowLayout`. */
+  readonly threadRowLayout?: Readonly<Record<string, ReadonlyArray<string>>>;
   readonly workingShelfEnabled?: boolean;
   readonly useLastProjectForNewThreads?: boolean;
   readonly lastThreadProject?: typeof ThreadProject.Type;
@@ -265,6 +267,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     projectGroupingMode?: SidebarProjectGroupingMode;
     toolCallVisibility?: ToolCallVisibility;
     usageLimitsDisplay?: UsageLimitsDisplay;
+    threadRowLayout?: Readonly<Record<string, ReadonlyArray<string>>>;
     workingShelfEnabled?: boolean;
     useLastProjectForNewThreads?: boolean;
     lastThreadProject?: typeof ThreadProject.Type;
@@ -403,6 +406,13 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (isUsageLimitsDisplay(parsed.usageLimitsDisplay)) {
     preferences.usageLimitsDisplay = parsed.usageLimitsDisplay;
+  }
+  if (typeof parsed.threadRowLayout === "object" && parsed.threadRowLayout !== null) {
+    preferences.threadRowLayout = Object.fromEntries(
+      Object.entries(parsed.threadRowLayout).flatMap(([line, ids]) =>
+        Array.isArray(ids) ? [[line, ids.filter((id) => typeof id === "string")]] : [],
+      ),
+    );
   }
   if (typeof parsed.workingShelfEnabled === "boolean") {
     preferences.workingShelfEnabled = parsed.workingShelfEnabled;

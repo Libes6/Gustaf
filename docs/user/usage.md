@@ -161,6 +161,9 @@ row to see when it resets and your pace. Turn on **Context window** to also show
 context use against the model's limit. A tick on the bar marks where the provider compacts
 automatically, when it reports that point.
 
+Use **Customize limits** in the card to rename, reorder, or hide individual windows on this device.
+Clear a name to restore it, or turn **Show in card** back on to restore a hidden window.
+
 OpenCode Go reports its session, weekly, and monthly allowance when OpenCode runs locally in
 the environment. Gustaf cannot report limits for external OpenCode servers because their credentials
 belong to the remote server. Limits need an OpenCode Go API key, or an OpenCode Console connected
@@ -187,8 +190,8 @@ using a proxy through `ANTHROPIC_AUTH_TOKEN`.
 To see pooled accounts, open **Settings → Providers → Usage providers → Add hub**. Choose the
 environment that will connect to the hub and enter its URL and management key.
 
-The hub's Codex, Claude, xAI (shown as Grok) and Antigravity accounts appear under **Usage → Limits**;
-accounts for other providers are not read. Codex accounts show banked reset credits; select an
+The hub's Codex, Claude and xAI (shown as Grok) accounts appear under **Usage → Limits**;
+accounts for other providers, including Antigravity, are not read. Codex accounts show banked reset credits; select an
 account and choose **Use reset** to redeem one. No hub plugin is required.
 
 This connection supplies usage information; configure
@@ -196,6 +199,14 @@ the provider separately to send agent requests through the hub. A thread uses th
 reset times only when its provider's endpoint has the same address as the hub, for example
 `http://127.0.0.1:8317` for both. Remove the hub from the same settings section when you no longer
 need it.
+
+## Track Antigravity CLI quotas
+
+Enable **Settings → Labs → Track Gemini usage** for the environment running the official
+Antigravity CLI. It is off by default. The report belongs to the account signed in through
+the CLI itself. It appears under **Usage → Limits** and in thread details for the default
+Antigravity instance. Google does not support embedding headless CLI calls in third-party
+applications on personal plans.
 
 ## Connect an HTTP quota source
 

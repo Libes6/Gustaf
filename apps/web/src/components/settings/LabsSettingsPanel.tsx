@@ -35,9 +35,48 @@ export function LabsSettingsPanel() {
         <PromptSuggestionsRow />
         <SimlockHostsRow />
         <FastWorktreeCheckoutRow />
+        <AntigravityCliQuotaTrackingRow />
         <AgentFeedbackRow />
       </SettingsSection>
     </SettingsPageContainer>
+  );
+}
+
+function AntigravityCliQuotaTrackingRow() {
+  const gt = useGT();
+  const { scope, connectedEnvironments } = useSettingsScope();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const searchableSetting = useSearchableSetting();
+  if (
+    scope.kind === "project" ||
+    scope.kind === "checkout" ||
+    connectedEnvironments.length === 0 ||
+    connectedEnvironments.some(
+      ({ serverConfig }) => !serverConfig?.environment.capabilities.antigravityCliQuotaTracking,
+    )
+  )
+    return null;
+
+  return (
+    <SettingsRow
+      {...searchableSetting("antigravity-cli-quota-tracking")}
+      serverScoped
+      settingKeys={["antigravityCliQuotaTracking"]}
+      description={gt(
+        "Read quota for the Antigravity CLI account on this environment. Google does not support third-party headless integrations on personal plans.",
+      )}
+      control={
+        <ScopedSwitch
+          settingKeys={["antigravityCliQuotaTracking"]}
+          checked={settings.antigravityCliQuotaTracking}
+          onCheckedChange={(checked) =>
+            updateSettings({ antigravityCliQuotaTracking: Boolean(checked) })
+          }
+          aria-label={gt("Track Gemini usage")}
+        />
+      }
+    />
   );
 }
 
@@ -79,7 +118,7 @@ function BoringSidebarMultilineRow() {
       {...searchableSetting("boring-sidebar-multiline")}
       className="px-0 py-2 sm:px-0"
       description={gt(
-        "Show folder threads on two lines: the title, then the branch, pull request, and agent.",
+        "Show folder threads on two lines: the title, then the items you place on the sidebar thread card in Appearance.",
       )}
       control={
         <Switch

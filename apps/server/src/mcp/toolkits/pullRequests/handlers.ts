@@ -1059,6 +1059,7 @@ const make = Effect.gen(function* () {
             baseBranch: input.base,
             draft: input.draft,
             private: input.private,
+            labels: input.labels,
           })
           .pipe(Effect.mapError(forgeFailure));
         if (created.url === undefined) {
@@ -1072,6 +1073,9 @@ const make = Effect.gen(function* () {
         return {
           ...identityOf(target),
           created: created.status === "created",
+          ...(created.labelsAdded === false
+            ? { note: "The labels could not be added. Use pull_request_update to retry." }
+            : {}),
           ...(thread.lineage.relationshipToParent === "subagent"
             ? { next: CHILD_PULL_REQUEST_REPORT_NEXT }
             : {}),
