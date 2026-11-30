@@ -1370,7 +1370,7 @@
   "bb34eaf6ddc55a72": "このアカウントにはサブスクリプションの上限がありません。",
   "42a2622893a6bced": "上限を読み取れませんでした。",
   "4897e228d3185c96": "報告された上限はありません。",
-  "c10c0e3a8e7ad76b": "{provider}: Could not refresh limits. Showing the last report.",
+  "c10c0e3a8e7ad76b": "{provider}：上限を更新できませんでした。最後に取得したデータを表示しています。",
   "e27d2cb964df5dd5": "{source}: 報告されたアカウントはありません。",
   "1b503134018285f4": "{days}日{hours}時間",
   "164c674cf062933a": "{label} · 残り {count} · {expires}後に期限切れ",

@@ -1370,7 +1370,7 @@
   "bb34eaf6ddc55a72": "Det här kontot har inga prenumerationsgränser.",
   "42a2622893a6bced": "Kunde inte läsa gränser.",
   "4897e228d3185c96": "Inga gränser rapporterades.",
-  "c10c0e3a8e7ad76b": "{provider}: Could not refresh limits. Showing the last report.",
+  "c10c0e3a8e7ad76b": "{provider}: Det gick inte att uppdatera gränserna. De senast hämtade uppgifterna visas.",
   "e27d2cb964df5dd5": "{source}: inga konton rapporterades.",
   "1b503134018285f4": "{days} d {hours} h",
   "164c674cf062933a": "{label} · {count} kvar · går ut om {expires}",
