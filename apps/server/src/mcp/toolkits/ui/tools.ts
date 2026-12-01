@@ -24,8 +24,6 @@ const UiRenderTool = Tool.make(UI_RENDER_TOOL_NAME, {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, false)
   .annotate(Tool.OpenWorld, false)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients)
-  // Claude Code defers MCP tools behind ToolSearch, and a deferred tool loses to a Markdown table.
-  .annotate(Tool.Meta, { "anthropic/alwaysLoad": true });
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 export const UiToolkit = Toolkit.make(UiRenderTool);
