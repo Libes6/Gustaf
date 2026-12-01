@@ -329,12 +329,12 @@ function canRecompress(): boolean {
   );
 }
 
-interface Canvas2D {
+export interface Canvas2D {
   canvas: OffscreenCanvas | HTMLCanvasElement;
   context: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
 }
 
-function createCanvas(
+export function createCanvas(
   width: number,
   height: number,
   colorSpace: PredefinedColorSpace,
@@ -354,7 +354,7 @@ function createCanvas(
   return { canvas, context };
 }
 
-async function encodeCanvas(
+export async function encodeCanvas(
   canvas: OffscreenCanvas | HTMLCanvasElement,
   quality: number,
   mimeType: string,
