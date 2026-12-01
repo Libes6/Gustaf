@@ -136,6 +136,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.scheduledTasksRotateWebhookToken]: "scheduledTasks",
   [WS_METHODS.scheduledTasksListWebhookDeliveries]: "scheduledTasks",
   [WS_METHODS.scheduledTasksGetWebhookDelivery]: "scheduledTasks",
+  [WS_METHODS.achievementsSubscribe]: "achievements",
+  [WS_METHODS.achievementsReport]: "achievements",
   [WS_METHODS.subscriptionsList]: "subscriptions",
   [WS_METHODS.subscriptionsUpsert]: "subscriptions",
   [WS_METHODS.subscriptionsDelete]: "subscriptions",

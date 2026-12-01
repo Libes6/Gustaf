@@ -227,6 +227,10 @@
       "types": "./src/clientConfig.ts",
       "default": "./src/clientConfig.ts"
     },
+    "./state/achievements": {
+      "types": "./src/state/achievements.ts",
+      "default": "./src/state/achievements.ts"
+    },
     "./state/auth": {
       "types": "./src/state/auth.ts",
       "default": "./src/state/auth.ts"

@@ -6,13 +6,16 @@ import {
 } from "@t3tools/client-runtime/voice-input";
 
 import type { ComposerEditorSelection } from "../../components/ComposerEditor";
+import type { EnvironmentId } from "@t3tools/contracts";
 import { useGlobalVoiceInput } from "./VoiceInputProvider";
 import { createVoiceInputTarget } from "./voiceInputSession";
+import { reportVoiceAchievement } from "./reportVoiceAchievement";
 
 const IDLE_STATE: VoiceInputState = { phase: "idle", error: null, errorAction: null };
 
 export function useVoiceInputController(input: {
   readonly ownerKey: string | null;
+  readonly environmentId?: EnvironmentId | null;
   readonly label: string;
   readonly readDraftMessage: () => string | null;
   readonly selection: ComposerEditorSelection;
@@ -59,6 +62,7 @@ export function useVoiceInputController(input: {
         captured.selection,
       ),
       label: captured.label,
+      onTranscriptCommitted: () => reportVoiceAchievement(captured.environmentId),
     });
   }, [session]);
   const state = global.ownerKey === input.ownerKey ? global.state : IDLE_STATE;

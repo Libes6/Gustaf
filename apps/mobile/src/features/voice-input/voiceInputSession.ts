@@ -20,6 +20,8 @@ export type VoiceInputTarget = {
   readonly label?: string;
   readonly readDraft: () => VoiceDraftSnapshot | null;
   readonly commitDraft: VoiceInputControllerDependencies["commitDraft"];
+  /** After the transcript is in the draft. Must not throw or reject the dictation. */
+  readonly onTranscriptCommitted?: () => void;
 };
 
 export type VoiceInputSnapshot = {
@@ -95,7 +97,15 @@ export class VoiceInputSession {
         const draft = this.target?.readDraft() ?? null;
         return draft?.text === this.startText ? draft : null;
       },
-      commitDraft: (text, selection) => this.target?.commitDraft(text, selection),
+      commitDraft: (text, selection) => {
+        const target = this.target;
+        target?.commitDraft(text, selection);
+        try {
+          target?.onTranscriptCommitted?.();
+        } catch (error) {
+          console.error("[voice] achievement report failed", error);
+        }
+      },
     });
   }
 

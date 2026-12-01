@@ -193,6 +193,11 @@ const SETTINGS_SEARCH_TERMS = {
     msg("restart", { $context: "settings search keyword" }),
     msg("manage environments", { $context: "settings search keyword" }),
   ],
+  SettingsAchievements: [
+    msg("achievements", { $context: "settings search keyword" }),
+    msg("badges", { $context: "settings search keyword" }),
+    msg("unlocked", { $context: "settings search keyword" }),
+  ],
   SettingsAbout: [
     msg("version", { $context: "settings search keyword" }),
     msg("diagnostics", { $context: "settings search keyword" }),

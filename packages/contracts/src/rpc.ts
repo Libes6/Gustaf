@@ -5,6 +5,7 @@ import {
   OrchestrationV2SearchThreadsInput,
   OrchestrationV2SearchThreadsResult,
 } from "./orchestrationV2.ts";
+import { AchievementReportInput, AchievementsError, AchievementsSnapshot } from "./achievements.ts";
 import { OrchestrationDispatchCommandError } from "./orchestrationDispatch.ts";
 import {
   McpAppCallToolInput,
@@ -738,6 +739,9 @@ export const WS_METHODS = {
   workflowsGetDefinition: "workflows.getDefinition",
   workflowsSaveDefinition: "workflows.saveDefinition",
   workflowsDeleteDefinition: "workflows.deleteDefinition",
+
+  achievementsSubscribe: "achievements.subscribe",
+  achievementsReport: "achievements.report",
 
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
   scheduledTasksUpsert: "scheduledTasks.upsert",
@@ -2570,6 +2574,18 @@ const WsWorkflowsDeleteDefinitionRpc = Rpc.make(WS_METHODS.workflowsDeleteDefini
   error: EnvironmentAuthorizationError,
 });
 
+const WsAchievementsSubscribeRpc = Rpc.make(WS_METHODS.achievementsSubscribe, {
+  payload: Schema.Struct({}),
+  success: AchievementsSnapshot,
+  error: Schema.Union([AchievementsError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsAchievementsReportRpc = Rpc.make(WS_METHODS.achievementsReport, {
+  payload: AchievementReportInput,
+  error: Schema.Union([AchievementsError, EnvironmentAuthorizationError]),
+});
+
 const WsScheduledTasksSubscribeRpc = Rpc.make(WS_METHODS.scheduledTasksSubscribe, {
   payload: ScheduledTaskListInput,
   success: ScheduledTaskListResult,
@@ -2885,6 +2901,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscriptionsListRpc,
   WsSubscriptionsUpsertRpc,
   WsSubscriptionsDeleteRpc,
+  WsAchievementsSubscribeRpc,
+  WsAchievementsReportRpc,
   WsMcpServersListImportableRpc,
   WsMcpServersPreviewRpc,
   WsMcpServersImportRpc,

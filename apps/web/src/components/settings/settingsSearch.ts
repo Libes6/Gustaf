@@ -811,6 +811,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("notification toast popup completion input approval failure")],
   },
   {
+    id: "achievement-toasts",
+    title: msg("Achievement toasts"),
+    to: "/settings/general",
+    searchTerms: [msg("achievement unlock badge notification toast popup")],
+  },
+  {
     id: "language",
     title: msg("Language"),
     to: "/settings/general",

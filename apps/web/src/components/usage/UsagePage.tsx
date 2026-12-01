@@ -9,7 +9,14 @@ import {
   type UsageProviderKind,
   type UsageSummaryInput,
 } from "@t3tools/contracts";
-import { CircleAlertIcon, ChevronDownIcon, InfoIcon, SlidersHorizontalIcon } from "lucide-react";
+import {
+  CircleAlertIcon,
+  ChevronDownIcon,
+  InfoIcon,
+  SlidersHorizontalIcon,
+  TrophyIcon,
+} from "lucide-react";
+import { Link } from "@tanstack/react-router";
 import { T, useGT, useLocale, useMessages, Var } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
@@ -34,6 +41,7 @@ import { cn } from "../../lib/utils";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { resolveHour12 } from "../../timestampFormat";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { useAchievementsAvailable } from "../../state/achievements";
 import { environmentPresentations } from "../../state/presentation";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "../../state/server";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
@@ -178,6 +186,7 @@ export function UsagePage() {
   const [preferences, setPreferences] = useState(readUsagePagePreferences);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const hour12 = usePrimarySettings((settings) => resolveHour12(settings.timestampFormat));
+  const achievementsAvailable = useAchievementsAvailable();
   const gt = useGT();
   const locale = useLocale();
   const m = useMessages();
@@ -516,6 +525,17 @@ export function UsagePage() {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="@container/usage-header flex min-h-12 shrink-0 items-center gap-1 border-b ps-5 pe-2">
           {topbarContent}
+          {achievementsAvailable ? (
+            <Button
+              aria-label={gt("Achievements")}
+              render={<Link to="/achievements" />}
+              size="icon-sm"
+              title={gt("Achievements")}
+              variant="ghost"
+            >
+              <TrophyIcon />
+            </Button>
+          ) : null}
           <AppRouteModalClose />
         </header>
 

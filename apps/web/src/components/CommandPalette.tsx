@@ -63,6 +63,7 @@ import {
   ArrowLeftIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
+  TrophyIcon,
   CheckIcon,
   ChevronRightIcon,
   CornerLeftUpIcon,
@@ -99,6 +100,7 @@ import {
   type ReactNode,
 } from "react";
 import type { LegendListRef } from "@legendapp/list/react";
+import { useAchievementsAvailable } from "../state/achievements";
 import { useAtomValue } from "@effect/atom-react";
 
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
@@ -552,6 +554,7 @@ function OpenCommandPaletteDialog(props: {
       ),
   );
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const achievementsAvailable = useAchievementsAvailable();
   const providersByEnvironment = useEnvironmentProviders();
   const { changeThemeItem, changeAppearanceItem, changeWallpaperItem, themeEditorItem } =
     useCommandPaletteThemeItems();
@@ -1778,6 +1781,19 @@ function OpenCommandPaletteDialog(props: {
       await navigate({ to: "/usage" });
     },
   });
+
+  if (achievementsAvailable) {
+    actionItems.push({
+      kind: "action",
+      value: "action:achievements",
+      searchTerms: ["achievements", "badges", "trophies", "progress", "unlock"],
+      title: gt("Open achievements"),
+      icon: <TrophyIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigate({ to: "/achievements" });
+      },
+    });
+  }
 
   for (const direction of [1, -1] as const) {
     const title =

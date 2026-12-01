@@ -36,6 +36,7 @@ import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
 import { filterSettingsSections } from "./settings-search";
 import { usePaneRole } from "../../components/ui/Pane";
 import { useGT, useMessages } from "gt-react-native";
+import { useAchievementsView } from "../../state/achievements";
 
 export function SettingsRouteScreen() {
   const list = useSettingsListPlacement();
@@ -239,6 +240,7 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
 
 function useSettingsIndexSections(): SettingsListSection[] {
   const gt = useGT();
+  const achievementsOffered = useAchievementsView().ids.length > 0;
   const { selectedTargets, projectGroups, selectedProjectKey } = useSettingsEnvironmentFilter();
   const noServerTargets = selectedTargets.length === 0;
   const selectedProject = projectGroups.find((group) => group.key === selectedProjectKey);
@@ -310,6 +312,9 @@ function useSettingsIndexSections(): SettingsListSection[] {
         serverPage("SettingsEnvironmentMaintenance", "arrow.clockwise", gt("Maintenance")),
         page("SettingsLabs", "flask", gt("Labs")),
         page("SettingsAbout", "info.circle", gt("About")),
+        ...(achievementsOffered
+          ? [page("SettingsAchievements", "star.fill", gt("Achievements"))]
+          : []),
         page("SettingsArchive", "archivebox", gt("Archive")),
       ],
     },

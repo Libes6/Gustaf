@@ -1,5 +1,6 @@
 import { GitCommandError, OrchestrationDispatchCommandError } from "@t3tools/contracts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest inside the pure provider mapping.
+import * as AchievementService from "./achievements/AchievementService.ts";
 import * as NodeCrypto from "node:crypto";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -1502,11 +1503,15 @@ export const layerWsRpc = (
       const mcpServerChecks = yield* McpServerChecks.McpServerChecks;
       const mcpServerAuth = yield* McpServerAuth.McpServerAuth;
       const analytics = yield* AnalyticsService.AnalyticsService;
+      const achievements = yield* AchievementService.AchievementService;
       const originProps = clientAnalyticsProps;
       const recordClientCommandAnalytics = (command: OrchestrationV2Command) => {
         const usage = commandFeatureUsage(command);
+        const rolledBackFiles =
+          command.type === "checkpoint.rollback" && command.restoreFiles !== false;
         return Effect.all(
           [
+            rolledBackFiles ? achievements.unlock("checkpoint_rollback") : Effect.void,
             command.type === "message.dispatch"
               ? analytics.record("client.turn.requested", originProps)
               : Effect.void,
@@ -2475,6 +2480,8 @@ export const layerWsRpc = (
           Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
             Effect.andThen(scheduledTasks.getWebhookDelivery(input)),
           ),
+        [WS_METHODS.achievementsSubscribe]: (_input) => achievements.stream,
+        [WS_METHODS.achievementsReport]: (input) => achievements.unlock(input.signal),
         [WS_METHODS.subscriptionsList]: (_input) =>
           subscriptions.list().pipe(Effect.map((list) => ({ subscriptions: list }))),
         [WS_METHODS.subscriptionsUpsert]: (input) => subscriptions.upsert(input),
@@ -3840,6 +3847,7 @@ export const layer = Layer.unwrap(
     const issueTrackers = yield* IssueTrackerConnections.IssueTrackerConnections;
     const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
     const subscriptions = yield* SubscriptionService.SubscriptionService;
+    const achievements = yield* AchievementService.AchievementService;
     const memory = yield* MemoryService.MemoryService;
     const peerLinks = yield* PeerLinks.PeerLinks;
     const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
@@ -3952,6 +3960,7 @@ export const layer = Layer.unwrap(
               ),
               Layer.provide(
                 Layer.mergeAll(
+                  Layer.succeed(AchievementService.AchievementService, achievements),
                   Layer.succeed(SubscriptionService.SubscriptionService, subscriptions),
                   Layer.succeed(MemoryService.MemoryService, memory),
                 ),

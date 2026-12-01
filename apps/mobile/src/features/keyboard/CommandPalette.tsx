@@ -21,6 +21,7 @@ import {
 } from "@t3tools/shared/paletteSearch";
 import { searchMatchHintLabel } from "@t3tools/shared/paletteSearchCopy";
 import { T, useGT, useMessages } from "gt-react-native";
+import { useAchievementsView } from "../../state/achievements";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
@@ -228,6 +229,7 @@ export function CommandPalette(props: {
 }) {
   const navigation = useNavigation();
   const gt = useGT();
+  const achievementsOffered = useAchievementsView().ids.length > 0;
   const selectTab = useSelectWorkspaceTab();
   const { themeVariables } = useAppearancePreferences();
   const selectDetail = useSelectWorkspaceDetail();
@@ -355,6 +357,17 @@ export function CommandPalette(props: {
         searchTerms: ["limits", "accounts", "quota"],
         run: () => openSettings(navigation, "SettingsUsage"),
       },
+      ...(achievementsOffered
+        ? [
+            {
+              key: "achievements",
+              kind: "action" as const,
+              title: gt("Achievements"),
+              searchTerms: ["badges", "unlocked", "awards"],
+              run: () => openSettings(navigation, "SettingsAchievements"),
+            },
+          ]
+        : []),
       {
         key: "archive",
         kind: "action",
@@ -506,6 +519,7 @@ export function CommandPalette(props: {
     activeThreadRef,
     environments.length,
     canTriage,
+    achievementsOffered,
     canShareWithGuest,
     navigation,
     projects,
