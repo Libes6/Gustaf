@@ -20,6 +20,7 @@ import {
 import { extractToolActivityPresentation } from "@t3tools/client-runtime/work-log/tool-presentation";
 import { classifyToolActivity, collectToolFilePaths } from "@t3tools/shared/toolActivity";
 import { formatReadToolLabel, formatSearchToolLabel } from "@t3tools/shared/toolActivityCopy";
+import type { UiWidget } from "@t3tools/contracts";
 import type { HtmlRenderReference } from "@t3tools/shared/htmlRender";
 import { turnItemDetailRevision } from "@t3tools/client-runtime/work-log/item-detail";
 import type { McpAppReference } from "@t3tools/shared/mcpApp";
@@ -28,6 +29,7 @@ import {
   mcpAppFromToolItem,
   memorySaveFromToolItem,
   sentMessageFromToolItem,
+  uiWidgetFromToolItem,
   type MemorySaveReference,
 } from "@t3tools/shared/toolOutput";
 import {
@@ -134,6 +136,13 @@ export type TimelineEntry = (
       readonly createdAt: string;
       readonly runId: RunId | null;
       readonly text: string;
+    }
+  | {
+      readonly id: string;
+      readonly kind: "ui-widget";
+      readonly createdAt: string;
+      readonly runId: RunId | null;
+      readonly widget: UiWidget;
     }
   | {
       readonly id: string;
@@ -729,6 +738,22 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         createdAt,
         runId: item.runId,
         text: sentMessage,
+        ...attemptMetadata,
+      });
+      continue;
+    }
+
+    const widget =
+      item.type === "dynamic_tool" && item.status === "completed"
+        ? uiWidgetFromToolItem(item)
+        : undefined;
+    if (widget !== undefined) {
+      entries.push({
+        id: item.id,
+        kind: "ui-widget",
+        createdAt,
+        runId: item.runId,
+        widget,
         ...attemptMetadata,
       });
       continue;

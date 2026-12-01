@@ -118,6 +118,8 @@ import {
 import * as HtmlHandlers from "./toolkits/html/handlers.ts";
 import { MessageToolkit } from "./toolkits/message/tools.ts";
 import * as MessageHandlers from "./toolkits/message/handlers.ts";
+import { UiToolkit } from "./toolkits/ui/tools.ts";
+import * as UiHandlers from "./toolkits/ui/handlers.ts";
 import { MemoryToolkit } from "./toolkits/memory/tools.ts";
 import * as MemoryHandlers from "./toolkits/memory/handlers.ts";
 import { HtmlPreviewTool, HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolkits/html/tools.ts";
@@ -1532,6 +1534,7 @@ export const layerThreadToolkit = toolkitRegistration(ThreadToolkit, ThreadHandl
 const layerWorkflowToolkit = toolkitRegistration(WorkflowToolkit, WorkflowHandlers.layer);
 
 export const layerMessageToolkit = toolkitRegistration(MessageToolkit, MessageHandlers.layer);
+export const layerUiToolkit = toolkitRegistration(UiToolkit, UiHandlers.layer);
 const layerMemoryToolkit = toolkitRegistration(MemoryToolkit, MemoryHandlers.layer);
 
 const layerWorktreeToolkitRegistration = toolkitRegistration(
@@ -1655,6 +1658,7 @@ export const layerTools = Layer.mergeAll(
   layerComputerUseToolkit,
   layerHtmlToolkit,
   layerMessageToolkit,
+  layerUiToolkit,
   layerMemoryToolkit,
 );
 

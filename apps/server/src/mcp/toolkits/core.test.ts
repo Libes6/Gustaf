@@ -78,7 +78,7 @@ const declaredFailure = (result: McpSchema.CallToolResult) => {
   const text = result.content[0];
   return result.isError === true && text?.type === "text" ? JSON.parse(text.text) : undefined;
 };
-import { htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
+import { htmlRenderFromToolItem, uiWidgetFromToolItem } from "@t3tools/shared/toolOutput";
 
 const decodeMcpAttachmentInput = Schema.decodeUnknownEffect(McpAttachmentInput);
 const decodeThreadReadResult = Schema.decodeUnknownEffect(OrchestratorMcpThreadReadResult);
@@ -449,6 +449,49 @@ it.effect("captures send_to_user results for providers that drop MCP outputs", (
   }).pipe(
     Effect.provide(
       McpHttpServer.layerMessageToolkit.pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provideMerge(McpProviderSessions.layer),
+        Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+      ),
+    ),
+  ),
+);
+
+it.effect("carries ui_render data to clients and rejects uneven rows", () =>
+  Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const widget = {
+      blocks: [
+        { type: "cards", items: [{ label: "Logged", value: "65:20" }] },
+        {
+          type: "table",
+          columns: [{ label: "Date" }, { label: "Hours", align: "right" }],
+          rows: [{ cells: [{ text: "01.12", sort: 1201 }, "0:00"], tone: "warning" }],
+          footer: ["Total", "65:20"],
+        },
+      ],
+    };
+    const call = (args: Record<string, unknown>) =>
+      server
+        .callTool({ name: "ui_render", arguments: args })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+
+    const result = yield* call(widget);
+    expect(result.isError).not.toBe(true);
+    expect(
+      uiWidgetFromToolItem({ toolName: "mcp__t3-code__ui_render", output: result.content }),
+    ).toEqual(widget);
+
+    const uneven = yield* call({
+      blocks: [{ type: "table", columns: [{ label: "A" }], rows: [{ cells: [1, 2] }] }],
+    });
+    expect(uneven.isError).toBe(true);
+  }).pipe(
+    Effect.provide(
+      McpHttpServer.layerUiToolkit.pipe(
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provideMerge(McpProviderSessions.layer),
         Layer.provide(McpToolAccessTestkit.liveThreadsLayer),

@@ -94,6 +94,7 @@ import { T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH } from "@t3tools/prov
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { PreviewControlsToolkit } from "../../mcp/toolkits/previewControls/tools.ts";
 import { HtmlToolkit } from "../../mcp/toolkits/html/tools.ts";
+import { UiToolkit } from "../../mcp/toolkits/ui/tools.ts";
 import { MessageToolkit } from "../../mcp/toolkits/message/tools.ts";
 import { CodeModeToolkit } from "../../mcp/toolkits/codeMode/tools.ts";
 import { EnvironmentToolkit } from "../../mcp/toolkits/environment/tools.ts";
@@ -903,6 +904,7 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
       ...Object.values(PreviewControlsToolkit.tools),
       ...Object.values(HtmlToolkit.tools),
       ...Object.values(MessageToolkit.tools),
+      ...Object.values(UiToolkit.tools),
       ...Object.values(CodeModeToolkit.tools),
     ]
       .filter((tool) => Context.get(tool.annotations, Tool.Readonly))

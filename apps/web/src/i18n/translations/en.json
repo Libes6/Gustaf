@@ -4843,6 +4843,8 @@
     }
   ],
   "275a97b4af3c6482": "Copy command, for a terminal",
+  "74e5a8afc58d7ed2": "Filter rows…",
+  "e0e3d9c55a84b71e": "{shown} of {total} rows",
   "2b07985d23563374": "Resumes {time}",
   "a4b4e5eb6d313af9": "Reset {time}",
   "c0c3aa756405c1df": "Resets {time}",
