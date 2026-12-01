@@ -104,11 +104,13 @@ function AchievementCard({
           </p>
         ) : null}
         {card.tryIt !== null ? (
-          <InlineButton render={<Link to={card.tryIt} />} tone="muted">
-            {gt("Try it", {
-              $context: "link to the settings page for a locked achievement",
-            })}
-          </InlineButton>
+          <div className="text-sm">
+            <InlineButton render={<Link to={card.tryIt} />} tone="muted">
+              {gt("Try it", {
+                $context: "link to the settings page for a locked achievement",
+              })}
+            </InlineButton>
+          </div>
         ) : null}
       </div>
     </li>
