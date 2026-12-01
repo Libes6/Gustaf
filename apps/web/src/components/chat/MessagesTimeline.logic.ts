@@ -71,6 +71,7 @@ import type { ThreadRunSummary } from "@t3tools/client-runtime/state/shell";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
 import { resolveT3McpToolDefinition } from "@t3tools/shared/t3McpToolPresentation";
 import { compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
+import type { UiWidget } from "@t3tools/contracts";
 import { htmlRenderReferencesEqual, type HtmlRenderReference } from "@t3tools/shared/htmlRender";
 import { mcpAppReferencesEqual, type McpAppReference } from "@t3tools/shared/mcpApp";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
@@ -95,6 +96,7 @@ export function timelineEntryRunId(entry: TimelineEntry): RunId | null {
     entry.kind === "html-render" ||
     entry.kind === "mcp-app" ||
     entry.kind === "sent-message" ||
+    entry.kind === "ui-widget" ||
     entry.kind === "memory-save"
   ) {
     return entry.runId;
@@ -689,6 +691,12 @@ type MessagesTimelineRowContent =
       text: string;
     }
   | {
+      kind: "ui-widget";
+      id: string;
+      createdAt: string;
+      widget: UiWidget;
+    }
+  | {
       kind: "memory-save";
       id: string;
       createdAt: string;
@@ -878,6 +886,7 @@ function deriveSupersededAttemptFolds(
       entry.kind === "html-render" ||
       entry.kind === "mcp-app" ||
       entry.kind === "sent-message" ||
+      entry.kind === "ui-widget" ||
       entry.kind === "memory-save" ||
       timelineEntryIsPersistentResourceCard(entry) ||
       liveSubagentEntryIds.has(entry.id) ||
@@ -1657,7 +1666,10 @@ export function deriveMessagesTimelineRows(
   const timelineEntries = timelineRowEntries(input);
   const embeddedResultRunIds = new Set<RunId>();
   for (const entry of timelineEntries) {
-    if ((entry.kind === "html-render" || entry.kind === "mcp-app") && entry.runId !== null) {
+    if (
+      (entry.kind === "html-render" || entry.kind === "mcp-app" || entry.kind === "ui-widget") &&
+      entry.runId !== null
+    ) {
       embeddedResultRunIds.add(entry.runId);
     }
   }
@@ -2252,6 +2264,16 @@ export function deriveMessagesTimelineRows(
         id: timelineEntry.id,
         createdAt: timelineEntry.createdAt,
         text: timelineEntry.text,
+      });
+      continue;
+    }
+
+    if (timelineEntry.kind === "ui-widget") {
+      nextRows.push({
+        kind: "ui-widget",
+        id: timelineEntry.id,
+        createdAt: timelineEntry.createdAt,
+        widget: timelineEntry.widget,
       });
       continue;
     }
@@ -2877,6 +2899,10 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       const bs = b as typeof a;
       return a.createdAt === bs.createdAt && a.text === bs.text;
     }
+
+    // A finished tool result never changes, so its row id stands for its data.
+    case "ui-widget":
+      return a.createdAt === b.createdAt;
 
     case "memory-save": {
       const bm = b as typeof a;

@@ -4,8 +4,12 @@ import {
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   type MemorySaveAction,
   type MemoryScope,
+  UI_WIDGET_MAX_BYTES,
+  UiWidget,
 } from "@t3tools/contracts";
+import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
+import * as Schema from "effect/Schema";
 
 import {
   HTML_RENDER_TOOL_NAME,
@@ -24,6 +28,7 @@ export const SEND_TO_USER_TOOL_NAME = "send_to_user";
 // 4,000 UTF-16 units stay inside MAX_PARSED_BYTES even as 3-byte characters.
 export const SEND_TO_USER_MAX_LENGTH = 4_000;
 export const MEMORY_SAVE_TOOL_NAME = "memory_save";
+export const UI_RENDER_TOOL_NAME = "ui_render";
 
 export interface MemorySaveReference {
   readonly scope: MemoryScope;
@@ -71,7 +76,10 @@ interface CompactToolOutput {
   linkedCount?: number;
   unlinkedCount?: number;
   sentMessage?: string;
+  uiWidget?: UiWidget;
 }
+
+const decodeUiWidget = Schema.decodeUnknownOption(UiWidget);
 
 function readResult(value: unknown, budget: ResultReadBudget, depth = 0): ResultEnvelope {
   if (depth > MAX_ENVELOPE_DEPTH || budget.remainingNodes-- <= 0) {
@@ -166,6 +174,13 @@ export function compactDynamicToolOutput(value: unknown): CompactToolOutput | un
       data.sentMessage.length <= SEND_TO_USER_MAX_LENGTH
     ) {
       output.sentMessage = data.sentMessage;
+    }
+    const uiWidget = Option.getOrUndefined(decodeUiWidget(data.uiWidget));
+    if (
+      uiWidget !== undefined &&
+      encoder.encode(JSON.stringify(uiWidget)).byteLength <= UI_WIDGET_MAX_BYTES
+    ) {
+      output.uiWidget = uiWidget;
     }
     const htmlRender = readHtmlRenderReference(data.htmlRender);
     if (htmlRender !== undefined) output.htmlRender = htmlRender;
@@ -317,6 +332,16 @@ export function memorySaveFromToolItem(item: {
   const result = readResult(item.output, budget);
   if (result.failed || budget.exceeded) return undefined;
   return readMemorySaveRecord(result.data);
+}
+
+/** The cards and tables `ui_render` showed the user. */
+export function uiWidgetFromToolItem(item: {
+  readonly toolName: string | null | undefined;
+  readonly output?: unknown;
+}): UiWidget | undefined {
+  if (resolveT3McpToolId(item.toolName) !== UI_RENDER_TOOL_NAME) return undefined;
+  const output = compactDynamicToolOutput(item.output);
+  return output?.isError ? undefined : output?.uiWidget;
 }
 
 /** The thread-owned file `preview_recording_stop` stored for the agent. */

@@ -2875,6 +2875,7 @@ export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
   "mcp__t3-code__html_preview",
   "mcp__t3-code__html_render",
   "mcp__t3-code__send_to_user",
+  "mcp__t3-code__ui_render",
   "mcp__t3-code__t3_submit_output",
   "mcp__t3-code__mcp_discover",
   "mcp__t3-code__mcp_execute",
