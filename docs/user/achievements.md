@@ -5,8 +5,8 @@ automation, and a few long-running habits. Nothing in the product is gated behin
 
 ## Where to find them
 
-- **Web and desktop:** open **Usage** and select the trophy button, or run **Open achievements** from
-  the command palette.
+- **Web and desktop:** select the trophy button at the bottom of the sidebar or inside **Usage**, or
+  run **Open achievements** from the command palette.
 - **Mobile:** open **Settings → Achievements**, or follow the link at the top of **Usage**.
 
 A locked achievement tells you what it takes. One stays hidden until you earn it. If you have several
