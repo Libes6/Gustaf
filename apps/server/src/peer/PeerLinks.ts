@@ -39,7 +39,7 @@ import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 import { linkClientSessionLabel } from "@t3tools/shared/gustafService";
-import { isLocalLoopbackHost, isTailnetHost } from "@t3tools/shared/hostClassification";
+import { isLocalLoopbackHost, mayCarryLinkCredentials } from "@t3tools/shared/hostClassification";
 import { relayHostFromUrl, relayVirtualBaseUrl } from "@t3tools/shared/relayTunnelClient";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -192,11 +192,7 @@ const failStorage = (cause: unknown) =>
     ),
   );
 
-/**
- * The base URL a peer is reached at, normalised to its origin. The pairing
- * code and then the link's token travel to it, so plain http is accepted only
- * where the network already encrypts: this machine, or a Tailscale address.
- */
+/** The base URL a peer is reached at, normalised to its origin. */
 const peerOrigin = (url: string) => {
   const parsed = URL.parse(url);
   if (parsed === null || (parsed.protocol !== "https:" && parsed.protocol !== "http:")) {
@@ -208,11 +204,7 @@ const peerOrigin = (url: string) => {
       }),
     );
   }
-  if (
-    parsed.protocol === "http:" &&
-    !isLocalLoopbackHost(parsed.hostname) &&
-    !isTailnetHost(parsed.hostname)
-  ) {
+  if (!mayCarryLinkCredentials(parsed)) {
     return Effect.fail(
       new PeerLinkError({
         reason: "unreachable",

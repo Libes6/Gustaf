@@ -263,10 +263,27 @@ describe("linkableMachines", () => {
       links: [],
       connect: new Map([[vps.environmentId, discovered(vps.environmentId, "VPS")]]),
     });
-    expect(listed?.urls).toEqual([
-      "https://vps.ts.net",
-      "http://192.168.1.20:3773",
-      "https://environment-vps.t3.example",
+    expect(listed?.urls).toEqual(["https://vps.ts.net", "https://environment-vps.t3.example"]);
+  });
+
+  it("offers no address the server would refuse to send credentials to", () => {
+    const here = presentation("environment-here", "Here", { saved: ["http://localhost:3773"] });
+    const mac = presentation("environment-mac", "Mac", {
+      saved: ["http://192.168.1.20:3773", "http://mac.local:3773", "http://100.64.0.1:3773"],
+    });
+    const mini = presentation("environment-mini", "Mini", {
+      saved: ["http://mini.tail1234.ts.net:3773"],
+      reported: ["http://[fd7a:115c:a1e0::1]:3773"],
+    });
+    const listed = linkableMachines({
+      environments: [here, mac, mini],
+      threadEnvironmentId: here.environmentId,
+      links: [],
+      connect: new Map(),
+    });
+    expect(listed.map((machine) => machine.urls)).toEqual([
+      [],
+      ["http://[fd7a:115c:a1e0::1]:3773", "http://mini.tail1234.ts.net:3773"],
     ]);
   });
 
