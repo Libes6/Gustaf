@@ -91,7 +91,8 @@ describe("V2 preview upgrade", () => {
         [109, "IssueTrackerAccounts"],
         [110, "Workflows"],
         [111, "SupersededRunAttemptIndex"],
-        [112, "Subscriptions"],
+        [112, "Achievements"],
+        [113, "Subscriptions"],
       ]);
       assert.deepStrictEqual(yield* runMigrations(), []);
       assert.deepStrictEqual(yield* sql`SELECT * FROM orchestration_v2_legacy_imports`, imports);
@@ -226,7 +227,8 @@ describe("V2 preview upgrade", () => {
         [109, "IssueTrackerAccounts"],
         [110, "Workflows"],
         [111, "SupersededRunAttemptIndex"],
-        [112, "Subscriptions"],
+        [112, "Achievements"],
+        [113, "Subscriptions"],
       ]);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );

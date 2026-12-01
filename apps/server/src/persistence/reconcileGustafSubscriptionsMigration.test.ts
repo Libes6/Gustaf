@@ -70,6 +70,15 @@ describe("reconcileGustafSubscriptionsMigration", () => {
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 
+  it.effect("upgrades a Gustaf v0.26 database with 112_Subscriptions and adds achievements", () =>
+    Effect.gen(function* () {
+      yield* seedLegacySubscriptions(112);
+      yield* assertUpgradedFrom(112);
+      const sql = yield* SqlClient.SqlClient;
+      assert.deepStrictEqual(yield* sql`SELECT * FROM achievements_unlocked`, []);
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
   it.effect("does not erase an unrelated collision at migration 81", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
