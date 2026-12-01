@@ -38,6 +38,7 @@ import { ConnectDeviceApprovalCoordinator } from "../components/ConnectDeviceApp
 import { ChatGptWelcomeCoordinator } from "../components/settings/ChatGptWelcomeCoordinator";
 import { ThemeEditorHost } from "../components/settings/ThemeEditorHost";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
+import { AchievementUnlockedCard } from "../components/achievements/AchievementUnlockedCard";
 import { Button } from "../components/ui/button";
 import { StandalonePage, StandalonePageHeader } from "../components/ui/standalone-page";
 import { AnchoredToastProvider, ToastProvider } from "../components/ui/toast";
@@ -146,6 +147,7 @@ function RootRouteView() {
       <AnchoredToastProvider>
         <RootRouteBranch />
         <ClientConfigBanners />
+        <AchievementUnlockedCard />
       </AnchoredToastProvider>
     </ToastProvider>
   );

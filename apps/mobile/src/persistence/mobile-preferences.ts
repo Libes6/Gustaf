@@ -173,6 +173,8 @@ export interface Preferences {
   /** Limit widgets show the share used or remaining. Unset means used. */
   readonly usageLimitsDisplay?: UsageLimitsDisplay;
   readonly workingShelfEnabled?: boolean;
+  /** Unset means on, matching the client setting's default. */
+  readonly achievementToastsEnabled?: boolean;
   readonly useLastProjectForNewThreads?: boolean;
   readonly lastThreadProject?: typeof ThreadProject.Type;
   readonly modelFavorites?: ReadonlyArray<{
@@ -266,6 +268,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     toolCallVisibility?: ToolCallVisibility;
     usageLimitsDisplay?: UsageLimitsDisplay;
     workingShelfEnabled?: boolean;
+    achievementToastsEnabled?: boolean;
     useLastProjectForNewThreads?: boolean;
     lastThreadProject?: typeof ThreadProject.Type;
     modelFavorites?: Preferences["modelFavorites"];
@@ -406,6 +409,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (typeof parsed.workingShelfEnabled === "boolean") {
     preferences.workingShelfEnabled = parsed.workingShelfEnabled;
+  }
+  if (typeof parsed.achievementToastsEnabled === "boolean") {
+    preferences.achievementToastsEnabled = parsed.achievementToastsEnabled;
   }
   if (typeof parsed.useLastProjectForNewThreads === "boolean") {
     preferences.useLastProjectForNewThreads = parsed.useLastProjectForNewThreads;

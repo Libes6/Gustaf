@@ -161,6 +161,22 @@ describe("global voice input", () => {
     },
   );
 
+  it("reports a successful transcript without dropping it when the report throws", async () => {
+    const { session } = createSession();
+    const commit = vi.fn();
+    const committed = vi.fn(() => {
+      throw new Error("report failed");
+    });
+    await session.start({
+      ...createVoiceInputTarget("owner", () => "hello", commit, { start: 5, end: 5 }),
+      onTranscriptCommitted: committed,
+    });
+    await session.controller.stop();
+    expect(commit).toHaveBeenCalledOnce();
+    expect(committed).toHaveBeenCalledOnce();
+    expect(session.controller.currentState.phase).toBe("idle");
+  });
+
   it("appends to the starting draft after its screen leaves and another draft opens", async () => {
     const { session, recorder } = createSession();
     const drafts = new Map([

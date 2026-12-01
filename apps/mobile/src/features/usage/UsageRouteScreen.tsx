@@ -2,7 +2,13 @@ import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { ChatGptUsageSummary } from "./ChatGptUsageSummary";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { EnvironmentId, USAGE_CONTRACT_VERSION, type UsageProviderKind } from "@t3tools/contracts";
-import { type RouteProp, useIsFocused, useRoute } from "@react-navigation/native";
+import {
+  type RouteProp,
+  StackActions,
+  useIsFocused,
+  useNavigation,
+  useRoute,
+} from "@react-navigation/native";
 import {
   updatingProvidersLabel,
   usageEnvironmentProgress,
@@ -38,6 +44,8 @@ import { useWorkspaceSettledContentWidth } from "../layout/workspace-content-wid
 import { cn } from "../../lib/cn";
 import type { MessageResolver } from "../../i18n/messages";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
+import { SettingsRow } from "../settings/components/SettingsRow";
+import { useAchievementsView } from "../../state/achievements";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
 import { useUsage, type EnvironmentUsageStatus } from "../../state/usage";
 import { SettingsSection } from "../settings/components/SettingsSection";
@@ -97,6 +105,8 @@ function UsageScreen(props: {
 }) {
   const gt = useGT();
   const m = useMessages();
+  const navigation = useNavigation();
+  const achievementsOffered = useAchievementsView().ids.length > 0;
   const viewOptions = VIEW_OPTIONS.map((option) => ({ ...option, label: m(option.label) }));
   const windowOptions = WINDOW_OPTIONS.map((option) => ({
     ...option,
@@ -267,6 +277,15 @@ function UsageScreen(props: {
           }
         >
           <View className="w-full gap-6 self-center" style={{ maxWidth: MAX_CONTENT_WIDTH }}>
+            {achievementsOffered ? (
+              <SettingsSection>
+                <SettingsRow
+                  icon="star.fill"
+                  label={gt("Achievements")}
+                  onPress={() => navigation.dispatch(StackActions.push("SettingsAchievements"))}
+                />
+              </SettingsSection>
+            ) : null}
             {wide ? (
               <View className="flex-row items-center gap-3">
                 {showingLimits ? (

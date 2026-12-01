@@ -11,7 +11,10 @@ import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
-import { createEnvironmentRpcCommand, createEnvironmentRpcSubscriptionAtomFamily } from "./runtime.ts";
+import {
+  createEnvironmentRpcCommand,
+  createEnvironmentRpcSubscriptionAtomFamily,
+} from "./runtime.ts";
 
 export function createAchievementEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
@@ -56,12 +59,15 @@ const COPY: Record<AchievementId, readonly [AchievementCopy, ...ReadonlyArray<Ac
     },
   ],
   remote_delegate: [
-    { title: msg("Offloaded"), description: msg("Delegate a task to an agent on another machine.") },
+    {
+      title: msg("Offloaded"),
+      description: msg("Delegate a task to an agent on another machine."),
+    },
   ],
-  guest_share: [
-    { title: msg("Open Door"), description: msg("Share a thread with a guest link.") },
+  guest_share: [{ title: msg("Open Door"), description: msg("Share a thread with a guest link.") }],
+  voice_input: [
+    { title: msg("Hands-Free"), description: msg("Dictate a prompt with your voice.") },
   ],
-  voice_input: [{ title: msg("Hands-Free"), description: msg("Dictate a prompt with your voice.") }],
   cross_harness_delegate: [
     {
       title: msg("Cross-Pollinator"),

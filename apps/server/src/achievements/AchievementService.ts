@@ -338,12 +338,10 @@ const make = Effect.gen(function* () {
     WHERE tier > 0
     ORDER BY achievement_id, tier
   `.pipe(
-    Effect.map(
-      (rows): AchievementsSnapshot => ({
-        unlocks: rows.map((row) => ({ ...row, retroactive: row.retroactive === 1 })),
-        progress: [...progress].map(([id, value]) => ({ id, value })),
-      }),
-    ),
+    Effect.map((rows): AchievementsSnapshot => ({
+      unlocks: rows.map((row) => ({ ...row, retroactive: row.retroactive === 1 })),
+      progress: [...progress].map(([id, value]) => ({ id, value })),
+    })),
     Effect.mapError(
       (cause) => new AchievementsError({ message: "Could not read achievements.", cause }),
     ),
@@ -360,10 +358,11 @@ const make = Effect.gen(function* () {
     function* () {
       const published = yield* milestones.subscribe();
       const deviceStates = yield* devices.subscribe;
-      const watch = <A, E>(source: Stream.Stream<A, E>, each: (value: A) => Effect.Effect<unknown>) =>
-        forkParked(
-          Stream.runForEach(source, each).pipe(logFailure("achievement stream failed")),
-        );
+      const watch = <A, E>(
+        source: Stream.Stream<A, E>,
+        each: (value: A) => Effect.Effect<unknown>,
+      ) =>
+        forkParked(Stream.runForEach(source, each).pipe(logFailure("achievement stream failed")));
 
       yield* watch(orchestrator.streamDomainEvents, handle);
       yield* watch(published, (event) =>
@@ -393,9 +392,7 @@ const make = Effect.gen(function* () {
       yield* forkParked(
         Effect.sleep(USAGE_CHECK_DELAY).pipe(
           Effect.andThen(
-            Effect.forever(
-              checkUsage.pipe(Effect.andThen(Effect.sleep(USAGE_CHECK_INTERVAL))),
-            ),
+            Effect.forever(checkUsage.pipe(Effect.andThen(Effect.sleep(USAGE_CHECK_INTERVAL)))),
           ),
         ),
       );
