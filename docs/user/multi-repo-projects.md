@@ -12,8 +12,9 @@ The project folder does not have to be a Git repository itself.
 ## Which repositories a project covers
 
 There is no list to keep. A project covers every repository inside its folder: Gustaf looks one
-level down, and one level further inside folders that are not repositories themselves, such as
-`src` or `packages`. It reads the disk each time, so a repository you clone there is part of the
+level down, and one level further inside each folder it finds there. That reaches repositories kept
+in folders such as `src` or `packages`, and a repository cloned inside another one, such as
+`vpn/www`. It reads the disk each time, so a repository you clone there is part of the
 project straight away, and one you delete is gone from it. Worktrees of another repository are left
 out.
 
@@ -44,7 +45,8 @@ project folder, relative to that folder:
 }
 ```
 
-It is then not reviewed on its own and gets no worktree. Because the file is checked in, the choice
+It is then not reviewed on its own and gets no worktree, and neither does anything inside it.
+Because the file is checked in, the choice
 applies on every machine.
 
 ### Submodules

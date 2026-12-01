@@ -198,35 +198,45 @@ const scanFolders = Effect.fn("WorkspaceFolders.scan")(function* (
   const codeWorkspaceFile = names.find((name) => name.endsWith(CODE_WORKSPACE_EXTENSION)) ?? null;
   const listed =
     codeWorkspaceFile === null ? null : yield* readCodeWorkspaceFolders(root, codeWorkspaceFile);
+  const realRoot = yield* realPath(root);
+  const submodulePaths = (folder: string) =>
+    fileSystem.readFileString(path.join(folder, ".gitmodules")).pipe(
+      Effect.orElseSucceed(() => ""),
+      Effect.map((text) => new Set(parseGitmodulesPaths(text))),
+    );
   // A worktree of another repository is that repository's, so only folders with their own
-  // history are offered. A plain child is looked into once: wrappers keep repositories under
-  // folders such as `src` or `packages`.
+  // history are offered. Each child is looked into once: wrappers keep repositories under
+  // folders such as `src` or `packages`, and a repository can hold clones of others.
   const children = yield* Effect.forEach(
     names.filter((name) => !name.startsWith(".") && name !== "node_modules"),
     (name) => {
       const folderPath = path.join(root, name);
       return Effect.gen(function* () {
-        if (yield* ownsHistory(folderPath)) return [{ path: folderPath, name: boundedName(name) }];
-        if (yield* exists(path.join(folderPath, ".git"))) return [];
-        const nested = yield* Effect.filter(yield* childFolders(folderPath), ownsHistory, {
-          concurrency: DETECTION_CONCURRENCY,
-        });
-        return nested.map((nestedPath) => ({
-          path: nestedPath,
-          name: boundedName(path.basename(nestedPath)),
-        }));
+        const repository = yield* ownsHistory(folderPath);
+        if (!repository && (yield* exists(path.join(folderPath, ".git")))) return [];
+        // A repository reached by a link is somewhere else, maybe above this folder.
+        const linked = repository && (yield* realPath(folderPath)) !== path.join(realRoot, name);
+        let nested = linked
+          ? []
+          : yield* Effect.filter(yield* childFolders(folderPath), ownsHistory, {
+              concurrency: DETECTION_CONCURRENCY,
+            });
+        if (repository && nested.length > 0) {
+          const declared = yield* submodulePaths(folderPath);
+          nested = nested.filter((nestedPath) => !declared.has(path.basename(nestedPath)));
+        }
+        return [
+          ...(repository ? [{ path: folderPath, name: boundedName(name) }] : []),
+          ...nested.map((nestedPath) => ({
+            path: nestedPath,
+            name: boundedName(path.basename(nestedPath)),
+          })),
+        ];
       });
     },
     { concurrency: DETECTION_CONCURRENCY },
   );
-  const submodules = new Set(
-    parseGitmodulesPaths(
-      yield* fileSystem
-        .readFileString(path.join(root, ".gitmodules"))
-        .pipe(Effect.orElseSucceed(() => "")),
-    ),
-  );
-  const realRoot = yield* realPath(root);
+  const submodules = yield* submodulePaths(root);
   const resolved = yield* Effect.forEach(
     [
       ...(listed ?? []).map((folder) => ({ ...folder, source: "code-workspace" as const })),

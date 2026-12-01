@@ -193,6 +193,41 @@ it.layer(NodeServices.layer)("WorkspaceFolders", (it) => {
     }),
   );
 
+  it.effect("finds a repository kept inside another one", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const workspaceRoot = yield* makeTempDir;
+      for (const folder of [
+        "vpn/.git",
+        "vpn/www/.git",
+        "vpn/www/deeper/.git",
+        "vpn/old-submodule/.git",
+        "vpn/node_modules/.git",
+        "vpn/docs/guide/.git",
+      ]) {
+        yield* fileSystem.makeDirectory(path.join(workspaceRoot, folder), { recursive: true });
+      }
+      // A submodule follows its parent, even one old enough to keep its own `.git` folder.
+      yield* fileSystem.writeFileString(
+        path.join(workspaceRoot, "vpn", ".gitmodules"),
+        '[submodule "old"]\n\tpath = old-submodule\n\turl = https://example.test/old.git\n',
+      );
+
+      yield* Effect.gen(function* () {
+        const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
+        const { folders } = yield* workspaceFolders.list({ projectId });
+        assert.deepEqual(
+          folders.map((folder) => [folder.name, folder.path]),
+          [
+            ["vpn", path.join(workspaceRoot, "vpn")],
+            ["www", path.join(workspaceRoot, "vpn", "www")],
+          ],
+        );
+      }).pipe(Effect.provide(layerFor({ workspaceRoot, trackedFolders: [] })));
+    }),
+  );
+
   it.effect("does not walk a project's folders when t3.json ignores the whole project", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;

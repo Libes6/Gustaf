@@ -423,6 +423,35 @@ it.live("leaves a hook's link to an empty folder alone", () =>
   ),
 );
 
+it.live("gives a repository kept inside another its own worktree there", () =>
+  withState((state) =>
+    Effect.gen(function* () {
+      const { fileSystem, path, tmp, run, repository } = yield* fixture;
+      const project = path.join(tmp, "plain");
+      const vpn = yield* repository("plain/vpn");
+      yield* fileSystem.writeFileString(path.join(vpn, ".gitignore"), "www/\n");
+      yield* run(vpn, "add", ".");
+      yield* run(vpn, "commit", "-m", "ignore www");
+      const www = yield* repository("plain/vpn/www");
+      state.workspaceRoot = project;
+      state.trackedFolders = tracked(vpn, www);
+
+      const { taskFolder } = yield* create("feature");
+
+      const inner = path.join(taskFolder.projectPath, "vpn", "www");
+      assert.deepStrictEqual(
+        taskFolder.repositories.map((entry) => entry.worktreePath).toSorted(),
+        [path.join(taskFolder.projectPath, "vpn"), inner],
+      );
+      assert.equal(yield* run(inner, "symbolic-ref", "--short", "HEAD"), "feature");
+      assert.equal(
+        yield* run(path.join(taskFolder.projectPath, "vpn"), "status", "--porcelain"),
+        "",
+      );
+    }),
+  ),
+);
+
 it.live("treats a project folder inside a larger repository as plain", () =>
   withState((state) =>
     Effect.gen(function* () {
