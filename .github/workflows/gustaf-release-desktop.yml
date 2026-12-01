@@ -2,8 +2,8 @@ name: Gustaf release desktop build
 
 # One desktop platform of a Gustaf release, called by gustaf-release.yml. It builds the Electron
 # installers and the `gustaf` CLI archive on a runner of the platform's own architecture and
-# uploads them, named for the release, as `installers-<release_platform>`. Builds are unsigned
-# (no Apple or Windows certificate); updates are signed later, by the release job.
+# uploads them, named for the release, as `installers-<release_platform>`. There is no Apple or
+# Windows certificate (macOS is only sealed ad-hoc); updates are signed later, by the release job.
 
 on:
   workflow_call:
@@ -164,6 +164,8 @@ jobs:
             hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$(ls "$GITHUB_WORKSPACE"/release/*.dmg)"
             trap 'hdiutil detach "$mount" -force >/dev/null || true' EXIT
             app=$(ls -d "$mount"/*.app)
+            # The launch below succeeds on an unsealed bundle, which a downloader sees as "damaged".
+            codesign --verify --deep --strict "$app"
             executable=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$app/Contents/Info.plist")
             "${check[@]}" --executable "$app/Contents/MacOS/$executable"
           else

@@ -2959,7 +2959,12 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
           role: "Viewer",
         },
       ],
-      ...(signed ? { sign: path.join(repoRoot, "scripts/sign-macos.ts") } : {}),
+      ...(signed
+        ? { sign: path.join(repoRoot, "scripts/sign-macos.ts") }
+        : // Without a certificate, still seal the bundle ad-hoc: macOS calls a downloaded app with
+          // no seal "damaged" and offers no way to open it. Ad-hoc cannot use the hardened runtime,
+          // whose library validation would then refuse to load Electron's own framework.
+          { identity: "-", hardenedRuntime: false }),
       ...(macPasskeySigning
         ? {
             entitlements: macPasskeySigning.entitlementsPath,

@@ -632,6 +632,17 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }),
   );
 
+  it.effect("seals macOS builds ad-hoc when there is no certificate", () =>
+    Effect.gen(function* () {
+      const unsigned = yield* createBuildConfig("mac", "dmg", "0.1.0", false, false, undefined);
+      assert.deepInclude(unsigned.mac as object, { identity: "-", hardenedRuntime: false });
+
+      const signed = yield* createBuildConfig("mac", "dmg", "0.1.0", true, false, undefined);
+      assert.notProperty(signed.mac as object, "identity");
+      assert.notProperty(signed.mac as object, "hardenedRuntime");
+    }),
+  );
+
   // pnpm writes "set this to true or false" placeholders into allowBuilds when a
   // tarball changes. pnpm ignores them, but the release build decode rejects them.
   it.effect("decodes the repo allowBuilds and every file: tarball it names exists", () =>
