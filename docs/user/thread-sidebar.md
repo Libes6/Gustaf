@@ -387,6 +387,9 @@ tomorrow. A weekday means the next one after today. Menus list the options soone
 first and hide a today option after its time passes. Saved with **All environments**
 selected, the options apply to every connected environment, and the mobile app uses them too.
 
+**Snooze → Indefinitely** keeps a thread snoozed until you wake it. It still wakes early on
+approvals, questions, errors, or new messages.
+
 Choose **Snooze → Custom…** from a thread's menu to pick a date and time in your
 local time zone, or a duration in minutes, hours, or days. Durations start when
 you confirm; one day means 24 hours. On web and desktop, you can also snooze
