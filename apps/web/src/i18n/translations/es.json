@@ -4487,6 +4487,8 @@
   "525a3a9490541f9d": "Todos los límites están ocultos",
   "f23a4104568b6d01": "Personalizar límites",
   "63cbaff102498d36": "Los cambios se aplican a esta tarjeta en este dispositivo. Borra un nombre para recuperar el original.",
+  "5739a05af6634318": "Usa las flechas arriba y abajo para reordenar. Pulsa Espacio para tomar o soltar y Escape para cancelar.",
+  "997d1f31f559dfb5": "{action, select, grab {{label} seleccionado, posición {position} de {total}.} cancel {Movimiento cancelado. {label}, posición {position} de {total}.} drop {{label} colocado, posición {position} de {total}.} other {{label}, posición {position} de {total}.}}",
   "9a68589ca3efe67a": "No se pudo guardar la configuración de límites.",
   "44305475b56ba7b3": "Mover {limit}",
   "aa9ad92ec51bb884": "Mostrar {limit}",

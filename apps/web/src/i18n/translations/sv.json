@@ -4488,6 +4488,8 @@
   "525a3a9490541f9d": "Alla gränser är dolda",
   "f23a4104568b6d01": "Anpassa gränser",
   "63cbaff102498d36": "Ändringarna gäller för kortet på den här enheten. Rensa ett namn för att återställa det ursprungliga.",
+  "5739a05af6634318": "Använd upp- och nedpilarna för att ändra ordningen. Tryck på mellanslag för att plocka upp eller släppa, och Esc för att avbryta.",
+  "997d1f31f559dfb5": "{action, select, grab {{label} upptagen, position {position} av {total}.} cancel {Flytten avbröts. {label}, position {position} av {total}.} drop {{label} släppt, position {position} av {total}.} other {{label}, position {position} av {total}.}}",
   "9a68589ca3efe67a": "Det gick inte att spara gränsinställningarna.",
   "44305475b56ba7b3": "Flytta {limit}",
   "aa9ad92ec51bb884": "Visa {limit}",

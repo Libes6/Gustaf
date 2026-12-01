@@ -4488,6 +4488,8 @@
   "525a3a9490541f9d": "Toutes les limites sont masquées",
   "f23a4104568b6d01": "Personnaliser les limites",
   "63cbaff102498d36": "Les changements s’appliquent à cette carte sur cet appareil. Effacez un nom pour rétablir le nom d’origine.",
+  "5739a05af6634318": "Utilisez les flèches haut et bas pour réorganiser. Appuyez sur Espace pour saisir ou déposer, et sur Échap pour annuler.",
+  "997d1f31f559dfb5": "{action, select, grab {{label} saisi, position {position} sur {total}.} cancel {Déplacement annulé. {label}, position {position} sur {total}.} drop {{label} déposé, position {position} sur {total}.} other {{label}, position {position} sur {total}.}}",
   "9a68589ca3efe67a": "Impossible d’enregistrer les réglages des limites.",
   "44305475b56ba7b3": "Déplacer {limit}",
   "aa9ad92ec51bb884": "Afficher {limit}",

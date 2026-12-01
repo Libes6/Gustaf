@@ -4489,6 +4489,8 @@
   "525a3a9490541f9d": "All limits are hidden",
   "f23a4104568b6d01": "Customize limits",
   "63cbaff102498d36": "Changes apply to this card on this device. Clear a name to restore the original.",
+  "5739a05af6634318": "Use Up and Down to reorder, or press Space to pick up and drop. Press Escape to cancel a move.",
+  "997d1f31f559dfb5": "{action, select, grab {Picked up {label}, position {position} of {total}.} cancel {Move canceled. {label}, position {position} of {total}.} drop {Dropped {label}, position {position} of {total}.} other {{label}, position {position} of {total}.}}",
   "9a68589ca3efe67a": "Could not save limit settings.",
   "44305475b56ba7b3": "Move {limit}",
   "aa9ad92ec51bb884": "Show {limit}",

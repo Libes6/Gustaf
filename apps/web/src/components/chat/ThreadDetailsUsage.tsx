@@ -1,11 +1,11 @@
-import { closestCenter, DndContext, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
-import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import {
-  arrayMove,
-  SortableContext,
-  useSortable,
-  verticalListSortingStrategy,
-} from "@dnd-kit/sortable";
+  createChange,
+  createReorder,
+  definePrimitive,
+  type ReorderDraft,
+  type ReorderMessage,
+} from "@ui-sdk/core";
+import { createParts } from "@ui-sdk/react/primitive";
 import { GripVerticalIcon } from "lucide-react";
 import type {
   EnvironmentId,
@@ -23,7 +23,7 @@ import {
 import { formatDuration, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import { Link } from "@tanstack/react-router";
 import { msg, useGT, useLocale, useMessages } from "gt-react";
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 
 import {
   persistClientSettingsUpdate,
@@ -214,17 +214,11 @@ function QuotaNamesDialog({
   readonly hidden: readonly string[];
 }) {
   const gt = useGT();
+  const reorderHelpId = useId();
   const [open, setOpen] = useState(false);
   const [draftOrder, setDraftOrder] = useState<string[] | null>(null);
   const orderedRows = orderQuotaRows(rows, draftOrder ?? undefined);
   const ids = orderedRows.map((row) => row.key);
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
-  const moveQuota = (key: string, to: number) => {
-    const from = ids.indexOf(key);
-    if (from >= 0 && to >= 0 && to < ids.length && to !== from) {
-      setDraftOrder(arrayMove(ids, from, to));
-    }
-  };
   const [saving, setSaving] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   return (
@@ -310,30 +304,49 @@ function QuotaNamesDialog({
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>
-            <DndContext
-              sensors={sensors}
-              collisionDetection={closestCenter}
-              modifiers={[restrictToVerticalAxis]}
-              onDragEnd={({ active, over }) => {
-                if (!over || active.id === over.id) return;
-                moveQuota(String(active.id), ids.indexOf(String(over.id)));
+            <p id={reorderHelpId} className="sr-only">
+              {gt(
+                "Use Up and Down to reorder, or press Space to pick up and drop. Press Escape to cancel a move.",
+              )}
+            </p>
+            <QuotaOrder.Root
+              value={ids}
+              onValueChange={setDraftOrder}
+              onKeyDown={(event) => {
+                // UI SDK cancels the native event; Base UI listens to React's bubbling event.
+                if (event.key === "Escape" && event.defaultPrevented) event.stopPropagation();
               }}
             >
-              <SortableContext items={ids} strategy={verticalListSortingStrategy}>
-                <div className="space-y-3">
-                  {orderedRows.map((row, index) => (
-                    <QuotaEditorRow
-                      key={row.key}
-                      row={row}
-                      name={names[row.key]}
-                      shown={!hidden.includes(row.key)}
-                      disabled={saving}
-                      onKeyboardMove={(direction) => moveQuota(row.key, index + direction)}
-                    />
-                  ))}
-                </div>
-              </SortableContext>
-            </DndContext>
+              {({ value, moving, announcement }) => (
+                <>
+                  <ul className="space-y-3">
+                    {orderQuotaRows(rows, moving?.order ?? value).map((row) => (
+                      <QuotaEditorRow
+                        key={row.key}
+                        row={row}
+                        name={names[row.key]}
+                        shown={!hidden.includes(row.key)}
+                        disabled={saving}
+                        reorderHelpId={reorderHelpId}
+                      />
+                    ))}
+                  </ul>
+                  <div role="status" aria-atomic="true" className="sr-only">
+                    {announcement
+                      ? gt(
+                          "{action, select, grab {Picked up {label}, position {position} of {total}.} cancel {Move canceled. {label}, position {position} of {total}.} drop {Dropped {label}, position {position} of {total}.} other {{label}, position {position} of {total}.}}",
+                          {
+                            action: announcement.type,
+                            label: announcement.label,
+                            position: announcement.position,
+                            total: announcement.total,
+                          },
+                        )
+                      : null}
+                  </div>
+                </>
+              )}
+            </QuotaOrder.Root>
           </DialogPanel>
           <DialogFooter>
             <DialogClose render={<Button type="button" variant="ghost" />}>
@@ -354,53 +367,111 @@ function QuotaNamesDialog({
   );
 }
 
+interface QuotaOrderState {
+  value: string[];
+  moving: ReorderDraft | null;
+  announcement: ReorderMessage | null;
+}
+
+const quotaOrder = definePrimitive({
+  name: "quota-order",
+  options: { value: "list", onValueChange: "callback" },
+  state: ({
+    value,
+  }: {
+    value: string[];
+    onValueChange: (value: string[]) => void;
+  }): QuotaOrderState => ({
+    value,
+    moving: null,
+    announcement: null,
+  }),
+  sync: ({ value }) => ({ value }),
+  api: (context) => {
+    const change = createChange(context);
+    const reorder = createReorder(context, {
+      slot: "item",
+      key: "value",
+      draft: "moving",
+      preview: true,
+      label: (key) => context.props<{ value: string; label: string }>("item", key)?.label,
+      set: (value, details) => change("value", value, details),
+      message: (announcement) => {
+        // The dialog hides live regions attached to the document body.
+        context.store.set({ announcement });
+        return "";
+      },
+    });
+    return {
+      reorder,
+      moveBy(key: string, direction: number) {
+        const { value } = context.store.get();
+        const index = value.indexOf(key) + direction;
+        if (index >= 0 && index < value.length) reorder.move(key, index);
+      },
+    };
+  },
+  slots: (slot) => ({
+    root: slot<{}, QuotaOrderState>({ state: (state) => state }),
+    item: slot<{ value: string; label: string }>({
+      props: { value: "string", label: "string" },
+      attrs: ({ moving }, { key }) => ({
+        "data-dragging": moving?.pointer && moving.key === key ? "" : undefined,
+      }),
+      bind: (element, part) => part.api.reorder.bind(element, part),
+    }),
+    handle: slot<{ value: string }>({
+      props: { value: "string" },
+      attrs: ({ moving }, { key }) => ({ "aria-pressed": String(moving?.key === key) }),
+      on: {
+        pointerdown: (event, { api, key }) => api.reorder.pointerdown(event, key),
+        keydown: (event, { api, key }) => {
+          if (api.reorder.keydown(event, key)) return;
+          if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+          if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+          event.preventDefault();
+          api.moveBy(key, event.key === "ArrowUp" ? -1 : 1);
+        },
+      },
+    }),
+  }),
+});
+
+const QuotaOrder = createParts(quotaOrder, { root: "div", item: "li", handle: "button" });
+
 function QuotaEditorRow({
   row,
   name,
   shown,
   disabled,
-  onKeyboardMove,
+  reorderHelpId,
 }: {
   readonly row: EditableQuota;
   readonly name: string | undefined;
   readonly shown: boolean;
   readonly disabled: boolean;
-  readonly onKeyboardMove: (direction: number) => void;
+  readonly reorderHelpId: string;
 }) {
   const gt = useGT();
-  const { transform, transition, isDragging, setNodeRef, setActivatorNodeRef, listeners } =
-    useSortable({ id: row.key, disabled });
   const label = row.accountLabel ? `${row.accountLabel} · ${row.window.label}` : row.window.label;
   return (
-    <div
-      ref={setNodeRef}
-      className={cn(
-        "relative grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1 rounded-md",
-        isDragging && "z-10 bg-popover",
-      )}
-      style={{
-        transform: transform ? `translate3d(0, ${transform.y}px, 0)` : undefined,
-        transition,
-      }}
+    <QuotaOrder.Item
+      value={row.key}
+      label={label}
+      className="relative grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1 rounded-md data-drag-preview:bg-popover! data-dragging:opacity-40"
     >
-      <Button
-        ref={setActivatorNodeRef}
+      <QuotaOrder.Handle
+        value={row.key}
+        render={<Button variant="ghost" size="icon" />}
         type="button"
-        variant="ghost"
-        size="icon"
         className="row-span-2 touch-none cursor-grab"
         aria-label={gt("Move {limit}", { limit: label })}
         disabled={disabled}
-        {...listeners}
-        aria-keyshortcuts="ArrowUp ArrowDown"
-        onKeyDown={(event) => {
-          if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
-          event.preventDefault();
-          onKeyboardMove(event.key === "ArrowUp" ? -1 : 1);
-        }}
+        aria-keyshortcuts="ArrowUp ArrowDown Space Enter"
+        aria-describedby={reorderHelpId}
       >
         <GripVerticalIcon />
-      </Button>
+      </QuotaOrder.Handle>
       <label className="grid gap-1.5 text-sm">
         <span>{label}</span>
         <Input
@@ -421,7 +492,7 @@ function QuotaEditorRow({
         />
         {gt("Show in card")}
       </label>
-    </div>
+    </QuotaOrder.Item>
   );
 }
 

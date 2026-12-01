@@ -4494,6 +4494,8 @@
   "525a3a9490541f9d": "所有限额均已隐藏",
   "f23a4104568b6d01": "自定义限额",
   "63cbaff102498d36": "更改仅适用于此设备上的这张卡片。清空名称即可恢复原始名称。",
+  "5739a05af6634318": "用上下方向键调整顺序，按空格键选中或放下，按 Esc 取消移动。",
+  "997d1f31f559dfb5": "{action, select, grab {已选中{label}, 第 {position} 位，共 {total} 项.} cancel {已取消移动. {label}, 第 {position} 位，共 {total} 项.} drop {已放下{label}, 第 {position} 位，共 {total} 项.} other {{label}, 第 {position} 位，共 {total} 项.}}",
   "9a68589ca3efe67a": "无法保存限额设置。",
   "44305475b56ba7b3": "移动{limit}",
   "aa9ad92ec51bb884": "显示{limit}",

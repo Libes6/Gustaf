@@ -4475,6 +4475,8 @@
   "525a3a9490541f9d": "모든 한도가 숨겨져 있습니다",
   "f23a4104568b6d01": "한도 맞춤 설정",
   "63cbaff102498d36": "변경사항은 이 기기의 이 카드에 적용됩니다. 이름을 지우면 원래 이름으로 돌아갑니다.",
+  "5739a05af6634318": "위쪽 및 아래쪽 화살표로 정렬합니다. 스페이스바를 눌러 집거나 놓고 Esc 키로 취소합니다.",
+  "997d1f31f559dfb5": "{action, select, grab {{label} 선택됨, 전체 {total}개 중 {position}번째.} cancel {이동 취소됨. {label}, 전체 {total}개 중 {position}번째.} drop {{label} 배치됨, 전체 {total}개 중 {position}번째.} other {{label}, 전체 {total}개 중 {position}번째.}}",
   "9a68589ca3efe67a": "한도 설정을 저장하지 못했습니다.",
   "44305475b56ba7b3": "{limit} 이동",
   "aa9ad92ec51bb884": "{limit} 표시",

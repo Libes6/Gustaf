@@ -92,6 +92,24 @@ it("customizes individual limits locally and restores hidden windows", async () 
   await expect.poll(labels).toEqual(["Deep work: 35% used", "Flash · 5 hours: 60% used"]);
 
   await userEvent.click(screen.getByRole("button", { name: "Customize limits" }));
+  move.element().focus();
+  await userEvent.keyboard(" ");
+  await expect.element(move).toHaveAttribute("aria-pressed", "true");
+  await userEvent.keyboard("{ArrowDown}");
+  const announcement = () => dialog.element().querySelector('[role="status"]')?.textContent;
+  await expect.poll(announcement).toContain("position 2 of 2");
+  await expect.element(move).toHaveFocus();
+
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(announcement).toContain("Move canceled");
+  await expect.element(move).toHaveAttribute("aria-pressed", "false");
+  await expect.element(move).toHaveFocus();
+  await expect.element(dialog).toBeVisible();
+  await userEvent.keyboard("{Enter}{ArrowDown}{Enter}");
+  await expect.poll(announcement).toContain("Dropped");
+  await expect.element(move).toHaveFocus();
+  await userEvent.keyboard("{ArrowUp}");
+
   const showPro = dialog.getByRole("checkbox", { name: "Show Gemini · Pro · 5 hours" });
   const showFlash = dialog.getByRole("checkbox", { name: "Show Gemini · Flash · 5 hours" });
   await userEvent.click(showPro);
