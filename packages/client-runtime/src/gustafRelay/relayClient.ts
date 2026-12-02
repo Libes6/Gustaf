@@ -1,3 +1,4 @@
+// @effect-diagnostics globalFetch:off - The shared desktop and mobile relay transport runs without an Effect runtime.
 import {
   generateNoiseKeyPair,
   noiseKeyPairFromSecret,
