@@ -27,6 +27,9 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -101,6 +104,17 @@ const LABEL_KEY_LENGTH = 12;
 const isLinkAccess = Schema.is(AuthMcpClientAccess);
 // The approved phone redeems it through the tunnel within seconds.
 const PAIRING_TOKEN_TTL = Duration.minutes(5);
+
+const isAccountGrant = Schema.is(
+  Schema.Struct({
+    deviceId: Schema.String,
+    hostKey: Schema.String,
+    issuer: Schema.String,
+    issuerId: Schema.optional(Schema.String),
+    proof: Schema.String,
+    key: Schema.String,
+  }),
+);
 
 const StoredCredential = Schema.Struct({
   relayUrl: Schema.String,
@@ -425,29 +439,28 @@ const make = Effect.fn("RelayHost.make")(function* (
       ).pipe(Effect.ignore);
     });
 
-  const verifyAccountGrant = (deviceId: string, key: string) =>
-    Effect.promise(async () => {
+  const verifyAccountGrant = Effect.fn("RelayHost.verifyAccountGrant")(
+    function* (deviceId: string, key: string) {
       const active = credential;
       const issuer = approvalDeviceKey;
       if (!active || !issuer) return false;
-      try {
-        const response = await fetch(
+      const response = yield* HttpClient.execute(
+        HttpClientRequest.get(
           new URL(`/v1/devices/${encodeURIComponent(deviceId)}/host-grant`, active.relayUrl),
-          {
-            headers: { authorization: `Bearer ${active.token}` },
-            redirect: "error",
-            signal: AbortSignal.timeout(5000),
-          },
-        );
-        if (!response.ok) return response.status === 403 || response.status === 401 ? false : null;
-        const result = await response.json();
+        ).pipe(HttpClientRequest.bearerToken(active.token)),
+      );
+      if (response.status !== 200)
+        return response.status === 403 || response.status === 401 ? false : null;
+      const result = yield* response.json;
+      return yield* Effect.sync(() => {
         if (credential !== active || approvalDeviceKey !== issuer) return false;
         if (typeof result !== "object" || result === null) return false;
         const chain = "chain" in result ? result.chain : [{ ...result, deviceId }];
         if (!Array.isArray(chain) || chain.length > 32) return false;
         let expectedId = deviceId,
           expectedKey = key;
-        for (const grant of chain) {
+        for (const grant of chain as readonly unknown[]) {
+          if (!isAccountGrant(grant)) return false;
           if (
             grant.deviceId !== expectedId ||
             grant.key !== expectedKey ||
@@ -463,14 +476,18 @@ const make = Effect.fn("RelayHost.make")(function* (
           );
           if (!bytesEqual(fromBase64Url(grant.proof), expected)) return false;
           if (grant.issuer === issuer) return true;
+          if (!grant.issuerId) return false;
           expectedId = grant.issuerId;
           expectedKey = grant.issuer;
         }
         return false;
-      } catch {
-        return null;
-      }
-    });
+      }).pipe(Effect.catchDefect(() => Effect.succeed(false)));
+    },
+    Effect.provide(FetchHttpClient.layer),
+    Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
+    Effect.timeout("5 seconds"),
+    Effect.orElseSucceed(() => null),
+  );
 
   /** Runs inside the engine's callback: decides about a client whose handshake completed. */
   const admit = Effect.fn("RelayHost.admit")(function* (client: {
@@ -491,7 +508,7 @@ const make = Effect.fn("RelayHost.make")(function* (
         })
         .pipe(
           Effect.map((link) => ready(link.credential)),
-          Effect.catch(() => Effect.succeed(reject("policy"))),
+          Effect.orElseSucceed(() => reject("policy")),
         );
     }
     const known = devices.some((device) => device.key === client.clientKey);
