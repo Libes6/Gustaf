@@ -51,6 +51,7 @@ export interface RelayTunnelClientOptions {
    * Asks the computer's user to let this device pair as a client, picked from the account's
    * computers instead of scanned. Like `peerLink`, the computer always waits for its own user.
    */
+  readonly accountGrant?: boolean;
   readonly accountPairing?: boolean;
   readonly randomBytes: RandomBytes;
   /** Called with the computer's key when it asks its user to allow this device. */
@@ -256,6 +257,7 @@ export class RelayTunnelClient {
               name: options.name,
               ...(options.pairingSecret ? { pairingSecret: options.pairingSecret } : {}),
               ...(options.peerLink ? { peerLink: options.peerLink } : {}),
+              ...(options.accountGrant ? { accountGrant: true } : {}),
               ...(options.accountPairing ? { accountPairing: true } : {}),
             };
             sendFrame(handshake.writeMessage(new TextEncoder().encode(JSON.stringify(hello))));

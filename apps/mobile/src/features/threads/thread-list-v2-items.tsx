@@ -80,9 +80,12 @@ import { useThreadPr } from "../../state/use-thread-pr";
 import { useSwipeRowDormant } from "../home/swipe-row-activation";
 import { ThreadSwipeable } from "../home/thread-swipe-actions";
 import { buildThreadTitleRegenerationMenuItems } from "./thread-title-regeneration-menu";
+import { useCanMoveThreadWorkspace } from "./useThreadWorkspace";
 import { canTurnThreadIntoProject, turnThreadIntoProject } from "./turnThreadIntoProject";
 import { threadCanArchive } from "../home/threadArchive";
 import { useCanShareWithGuest } from "./useCanShareWithGuest";
+import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
+import { useCanMoveThreads } from "../../state/threadHandoff";
 import {
   THREAD_LIST_V2_SETTLED_PAGE_COUNT,
   resolveThreadListV2SnoozeGateExpiryMs,
@@ -1024,6 +1027,13 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const handleRename = useCallback(() => onRenameThread(thread), [onRenameThread, thread]);
   const canOperateThread = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
   const canShareWithGuest = useCanShareWithGuest(thread.environmentId);
+  const canContinueElsewhere =
+    useCanMoveThreads(thread.environmentId) && threadCanStartHandoff(thread.handoff);
+  const canMoveWorkspace =
+    useCanMoveThreadWorkspace(thread.environmentId) &&
+    thread.lineage.relationshipToParent !== "subagent" &&
+    threadCanStartHandoff(thread.handoff) &&
+    thread.archivedAt === null;
   const navigation = useNavigation();
   const handleRegenerateTitle = useCallback(
     () => onRegenerateThreadTitle(thread),
@@ -1208,6 +1218,27 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       ...(canShareWithGuest
         ? [{ id: "share-guest", title: gt("Share with guest"), image: "person.badge.plus" }]
         : []),
+      ...(canMoveWorkspace
+        ? [
+            {
+              id: "move-workspace",
+              title: gt("Move to project…"),
+              image: "folder",
+              attributes: { disabled: !threadCanArchive(thread.runtime) },
+            } satisfies MenuAction,
+          ]
+        : []),
+      ...(canContinueElsewhere
+        ? [
+            {
+              id: "continue-elsewhere",
+              title: gt("Continue on another machine"),
+              image: "arrow.up.right",
+              // The server refuses a move while a turn runs.
+              attributes: { disabled: !threadCanArchive(thread.runtime) },
+            } satisfies MenuAction,
+          ]
+        : []),
     ];
     if (snoozedRow) {
       return layoutThreadListV2RowMenuActions(
@@ -1288,6 +1319,9 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   }, [
     autoSettleMenuItems,
     canShareWithGuest,
+    canContinueElsewhere,
+    canMoveWorkspace,
+    thread.runtime,
     canUnsettle,
     pinMenuItems,
     props.settlementSupported,
@@ -1339,6 +1373,19 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       }
       if (nativeEvent.event === "share-guest") {
         navigation.navigate("ThreadGuestShare", {
+          environmentId: thread.environmentId,
+          threadId: thread.id,
+        });
+      }
+      if (nativeEvent.event === "move-workspace") {
+        navigation.navigate("ThreadWorkspace", {
+          environmentId: thread.environmentId,
+          threadId: thread.id,
+          mode: "project",
+        });
+      }
+      if (nativeEvent.event === "continue-elsewhere") {
+        navigation.navigate("ThreadHandoff", {
           environmentId: thread.environmentId,
           threadId: thread.id,
         });

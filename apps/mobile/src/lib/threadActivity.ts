@@ -458,6 +458,13 @@ export function isFeedbackRequestActivityGroup(entry: ThreadFeedActivityGroup): 
   );
 }
 
+export function isHandoffRequestActivityGroup(entry: ThreadFeedActivityGroup): boolean {
+  return (
+    entry.activities.length === 1 &&
+    entry.activities[0]?.projectedItem.item.type === "handoff_request"
+  );
+}
+
 export function isLinkRequestActivityGroup(entry: ThreadFeedActivityGroup): boolean {
   return (
     entry.activities.length === 1 && entry.activities[0]?.projectedItem.item.type === "link_request"
@@ -507,6 +514,7 @@ function itemIsProminent(item: OrchestrationV2TurnItem): boolean {
     item.type === "proposed_plan" ||
     item.type === "secret_request" ||
     item.type === "feedback_request" ||
+    item.type === "handoff_request" ||
     item.type === "link_request"
   );
 }
@@ -631,6 +639,8 @@ function itemIcon(item: OrchestrationV2TurnItem): ThreadFeedActivity["icon"] {
       return "lock";
     case "feedback_request":
       return "message";
+    case "handoff_request":
+      return "computer";
     case "link_request":
       return "globe";
   }
@@ -707,6 +717,8 @@ function itemSummary(
       return item.label;
     case "feedback_request":
       return resolve(msg("Agent feedback report"));
+    case "handoff_request":
+      return resolve(msg("Move this thread"));
     case "link_request":
       return resolve(msg("Link {target}", { target: linkRequestTargetName(item, resolve) }));
     case "dynamic_tool": {
@@ -779,6 +791,8 @@ function itemPreview(item: OrchestrationV2TurnItem, resolve: MessageResolver): s
       return item.reason || null;
     case "feedback_request":
       return item.preview.subject;
+    case "handoff_request":
+      return item.acceptedLabel ?? item.label ?? null;
     case "subagent":
       return item.result ?? item.progress ?? item.prompt;
     case "dynamic_tool":
@@ -1150,8 +1164,22 @@ export function failedFeedRunIds(
   return failed;
 }
 
+export function threadFeedEntryMatchesSource(
+  entry: {
+    readonly type: string;
+    readonly id: string;
+    readonly activities?: ReadonlyArray<ThreadFeedActivity>;
+  },
+  sourceId: string,
+): boolean {
+  if (entry.type === "message") return entry.id === sourceId;
+  if (entry.type !== "activity-group") return false;
+  const item = entry.activities?.[0]?.projectedItem.item;
+  return item?.type === "proposed_plan" && item.id === sourceId;
+}
+
 /**
- * The key a run fold uses for the message `entryId`: its run, or for an
+ * The key a run fold uses for the source `entryId`: its run, or for an
  * imported message with no run, the runless key of the user message before
  * it, or the segment after its run's last steer when `presented` shows that
  * fold. Null for user messages, which never fold.
@@ -1164,15 +1192,14 @@ export function messageFoldRunId(
   let runlessKey: RunId | null = null;
   const lastSteerIdByRunId = new Map<RunId, string>();
   for (const entry of feed) {
-    if (entry.type !== "message") continue;
-    if (entry.message.role === "user") {
+    if (entry.type === "message" && entry.message.role === "user") {
       if (entry.id === entryId) return null;
       if (isSteerMessage(entry.message) && entry.message.runId != null) {
         lastSteerIdByRunId.set(entry.message.runId, entry.id);
       }
       runlessKey = entry.message.runId == null ? RunId.make(`runless:${entry.id}`) : null;
-    } else if (entry.id === entryId) {
-      const runId = entry.message.runId ?? runlessKey;
+    } else if (threadFeedEntryMatchesSource(entry, entryId)) {
+      const runId = feedEntryFoldRunId(entry, runlessKey);
       const steerId = runId === null ? undefined : lastSteerIdByRunId.get(runId);
       if (runId === null || steerId === undefined) return runId;
       // Tool visibility can drop all output before the steer, leaving no split.

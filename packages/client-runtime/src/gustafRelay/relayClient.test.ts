@@ -103,6 +103,33 @@ describe("Gustaf relay client", () => {
     connect.mockRestore();
   });
 
+  it("keeps one client identity and both host records when two computers pair concurrently", async () => {
+    const storage = new Map<string, string>();
+    const deps = platform(storage);
+    const client = makeGustafRelayClient(deps);
+    using connect = vi.spyOn(RelayTunnelClient, "connect").mockImplementation(
+      async () =>
+        ({
+          pairingToken: "token",
+          remoteStaticKey: generateNoiseKeyPair(seeded(9)).publicKey,
+          close: vi.fn(),
+        }) as unknown as RelayTunnelClient,
+    );
+    await Promise.all(
+      ["mac", "pc"].map((deviceId) =>
+        client.pairWithComputer({ deviceId, name: deviceId }, () => {}),
+      ),
+    );
+    expect(connect).toHaveBeenCalledTimes(2);
+    expect(
+      deps.setItem.mock.calls.filter(([key]) => key === RELAY_CLIENT_KEY_STORAGE),
+    ).toHaveLength(1);
+    expect(Object.keys(JSON.parse(storage.get(RELAY_HOSTS_STORAGE)!)).sort()).toEqual([
+      "mac",
+      "pc",
+    ]);
+  });
+
   it("lists the account's computers as signed out when this device has no credential", async () => {
     const deps = platform(new Map());
     deps.deviceToken.mockRejectedValue(new Error("not registered"));

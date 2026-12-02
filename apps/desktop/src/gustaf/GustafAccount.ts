@@ -449,13 +449,14 @@ export const makeWithOptions = Effect.fn("gustaf.account.make")(function* (
   );
 
   const forgetRejectedSession = <A>(
+    token: string,
     effect: Effect.Effect<A, GustafCloudApi.GustafCloudApiError>,
   ): Effect.Effect<A, GustafAccountError> =>
     effect.pipe(
       Effect.catch((error) => {
         if (error._tag === "GustafCloudUnauthorizedError") {
           return changeAccount((account) => {
-            account.session = null;
+            if (account.session?.token === token) account.session = null;
           }).pipe(
             Effect.ignore,
             Effect.andThen(Effect.fail(new GustafAccountError({ detail: error.message }))),
@@ -567,6 +568,34 @@ export const makeWithOptions = Effect.fn("gustaf.account.make")(function* (
     cancelActiveSignIn = null;
   });
 
+  const registrationLock = yield* Semaphore.make(1);
+  const registerThisComputer = Effect.gen(function* () {
+    const token = yield* requireSessionToken;
+    const existing = yield* readAccount(toAccountState);
+    if (existing.deviceId !== null) return existing;
+    const registered = yield* forgetRejectedSession(
+      token,
+      GustafCloudApi.registerComputer({
+        token,
+        name: readComputerName(environment.platform),
+        apiBase,
+      }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient)),
+    );
+    const nextState = yield* changeAccount((account) => {
+      if (account.session?.token === token) {
+        account.device = {
+          id: registered.device.id,
+          token: registered.token,
+          userId: account.session.user.id,
+        };
+      }
+      return toAccountState(account);
+    });
+    yield* syncRelayCredentialToBackend.pipe(Effect.forkDetach);
+    yield* sendHeartbeatOnce.pipe(Effect.forkDetach);
+    return nextState;
+  }).pipe(registrationLock.withPermits(1), Effect.withSpan("gustaf.account.registerThisComputer"));
+
   const signIn = Effect.gen(function* () {
     signInAttempt += 1;
     const attempt = signInAttempt;
@@ -633,7 +662,9 @@ export const makeWithOptions = Effect.fn("gustaf.account.make")(function* (
       yield* syncRelayCredentialToBackend.pipe(Effect.forkDetach);
     }
     yield* sendHeartbeatOnce.pipe(Effect.forkDetach);
-    return accountState;
+    if (accountState.deviceId !== null) return accountState;
+    // Keep the signed-in session usable if device registration needs a retry in Settings.
+    return yield* registerThisComputer.pipe(Effect.catch(() => readAccount(toAccountState)));
   }).pipe(Effect.withSpan("gustaf.account.signIn"));
 
   const signOut = Effect.gen(function* () {
@@ -658,6 +689,7 @@ export const makeWithOptions = Effect.fn("gustaf.account.make")(function* (
   const listDevices = Effect.gen(function* () {
     const token = yield* requireSessionToken;
     const devices = yield* forgetRejectedSession(
+      token,
       GustafCloudApi.listDevices({ token, apiBase }).pipe(
         Effect.provideService(HttpClient.HttpClient, httpClient),
       ),
@@ -669,36 +701,13 @@ export const makeWithOptions = Effect.fn("gustaf.account.make")(function* (
     }));
   }).pipe(Effect.withSpan("gustaf.account.listDevices"));
 
-  const registerThisComputer = Effect.gen(function* () {
-    const token = yield* requireSessionToken;
-    const registered = yield* forgetRejectedSession(
-      GustafCloudApi.registerComputer({
-        token,
-        name: readComputerName(environment.platform),
-        apiBase,
-      }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient)),
-    );
-    const nextState = yield* changeAccount((account) => {
-      if (account.session !== null) {
-        account.device = {
-          id: registered.device.id,
-          token: registered.token,
-          userId: account.session.user.id,
-        };
-      }
-      return toAccountState(account);
-    });
-    yield* syncRelayCredentialToBackend.pipe(Effect.forkDetach);
-    yield* sendHeartbeatOnce.pipe(Effect.forkDetach);
-    return nextState;
-  }).pipe(Effect.withSpan("gustaf.account.registerThisComputer"));
-
   const revokeDevice = Effect.fn("gustaf.account.revokeDevice")(function* (deviceId: string) {
     if (!isDeviceId(deviceId)) {
       return yield* new GustafAccountError({ detail: "Unknown device" });
     }
     const token = yield* requireSessionToken;
     yield* forgetRejectedSession(
+      token,
       GustafCloudApi.revokeDevice({ token, deviceId, apiBase }).pipe(
         Effect.provideService(HttpClient.HttpClient, httpClient),
       ),
@@ -736,6 +745,7 @@ export const makeWithOptions = Effect.fn("gustaf.account.make")(function* (
       : null;
 
     yield* forgetRejectedSession(
+      token,
       GustafCloudApi.sendReport({
         token,
         message: boundedMessage,

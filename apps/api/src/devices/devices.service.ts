@@ -1,7 +1,12 @@
-import { BadRequestException, Injectable } from "@nestjs/common";
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+} from "@nestjs/common";
 import { and, asc, eq, inArray, isNull, lt, notExists, or, sql } from "drizzle-orm";
 import { DatabaseService } from "../database/database.service.js";
-import { device, user } from "../database/tables.schema.js";
+import { device, deviceTrustBootstrap, user } from "../database/tables.schema.js";
 import { OwnershipService } from "../ownership.js";
 import { createDeviceToken, hashDeviceToken } from "./device-token.js";
 
@@ -86,11 +91,145 @@ export class DevicesService {
 
   async register(userId: string, input: ReturnType<typeof readDeviceInput>) {
     const { token, hash } = createDeviceToken();
+    return this.database.db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(device)
+        .values({ userId, ...input, tokenHash: hash })
+        .returning();
+      const [first] = await tx
+        .insert(deviceTrustBootstrap)
+        .values({ userId, firstDeviceId: row!.id })
+        .onConflictDoNothing()
+        .returning({ id: deviceTrustBootstrap.firstDeviceId });
+      if (first)
+        await tx.update(device).set({ approvedAt: new Date() }).where(eq(device.id, row!.id));
+      return { device: presentDevice(row!), firstDevice: first !== undefined, token };
+    });
+  }
+
+  async bindClientKey(caller: Device, key: string) {
+    if (caller.relayClientKey === key) return;
+    const [bound] = await this.database.db
+      .update(device)
+      .set({ relayClientKey: key })
+      .where(
+        and(
+          usable(caller.tokenHash),
+          or(isNull(device.relayClientKey), eq(device.relayClientKey, key)),
+        ),
+      )
+      .returning({ key: device.relayClientKey });
+    if (!bound) throw new ConflictException("Device key changed");
+  }
+
+  async trustStatus(caller: Device) {
+    const rows = await this.database.db
+      .select({
+        id: device.id,
+        name: device.name,
+        key: device.relayClientKey,
+        approvedAt: device.approvedAt,
+      })
+      .from(device)
+      .where(and(eq(device.userId, caller.userId), isNull(device.revokedAt)));
+    const [bootstrap] = await this.database.db
+      .select({ id: deviceTrustBootstrap.firstDeviceId })
+      .from(deviceTrustBootstrap)
+      .where(eq(deviceTrustBootstrap.userId, caller.userId));
+    return {
+      self: caller.id,
+      canClaim:
+        bootstrap?.id === caller.id &&
+        caller.createdAt.getTime() === caller.tokenRotatedAt.getTime(),
+      devices: rows,
+      grants: caller.relayGrants ?? {},
+    };
+  }
+
+  async claimFirst(caller: Device) {
     const [row] = await this.database.db
-      .insert(device)
-      .values({ userId, ...input, tokenHash: hash })
-      .returning();
-    return { device: presentDevice(row!), token };
+      .update(device)
+      .set({ approvedAt: sql`coalesce(${device.approvedAt}, now())` })
+      .where(
+        and(
+          usable(caller.tokenHash),
+          sql`${device.tokenRotatedAt} = ${device.createdAt}`,
+          sql`exists(select 1 from ${deviceTrustBootstrap} where ${deviceTrustBootstrap.userId} = ${device.userId} and ${deviceTrustBootstrap.firstDeviceId} = ${device.id})`,
+        ),
+      )
+      .returning({ id: device.id });
+    if (!row) throw new ForbiddenException();
+  }
+
+  async hostGrant(caller: Device, id: string) {
+    const chain = [];
+    const visited = new Set<string>();
+    let currentId = id;
+    let expectedKey: string | undefined;
+    while (!visited.has(currentId) && visited.size < 32) {
+      visited.add(currentId);
+      const [current] = await this.database.db
+        .select({
+          key: device.relayClientKey,
+          approved: device.approvedAt,
+          grants: device.relayGrants,
+        })
+        .from(device)
+        .where(
+          and(eq(device.userId, caller.userId), eq(device.id, currentId), isNull(device.revokedAt)),
+        );
+      if (
+        !current?.approved ||
+        !current.key ||
+        (expectedKey !== undefined && current.key !== expectedKey)
+      )
+        throw new ForbiddenException();
+      const grant = current.grants?.[caller.id];
+      if (!grant) {
+        if (!chain.length) throw new ForbiddenException();
+        return { ...chain[0], chain };
+      }
+      chain.push({ ...grant, key: current.key, deviceId: currentId });
+      currentId = grant.issuerId;
+      expectedKey = grant.issuer;
+    }
+    throw new ForbiddenException();
+  }
+
+  async approve(
+    caller: Device,
+    deviceId: string,
+    key: string,
+    grants: NonNullable<Device["relayGrants"]>,
+  ) {
+    await this.database.db.transaction(async (tx) => {
+      const [authority] = await tx
+        .select({ approvedAt: device.approvedAt })
+        .from(device)
+        .where(usable(caller.tokenHash))
+        .for("update");
+      if (
+        !authority?.approvedAt ||
+        !caller.relayClientKey ||
+        Object.values(grants).some((grant) => grant.issuer !== caller.relayClientKey) ||
+        caller.id === deviceId
+      )
+        throw new ForbiddenException();
+      const [target] = await tx
+        .update(device)
+        .set({ relayGrants: grants, approvedAt: sql`coalesce(${device.approvedAt}, now())` })
+        .where(
+          and(
+            eq(device.userId, caller.userId),
+            eq(device.id, deviceId),
+            eq(device.relayClientKey, key),
+            isNull(device.approvedAt),
+            isNull(device.revokedAt),
+          ),
+        )
+        .returning({ id: device.id });
+      if (!target) throw new ConflictException("Device request changed");
+    });
   }
 
   async rotateToken(userId: string, deviceId: string) {
@@ -98,7 +237,13 @@ export class DevicesService {
     const { token, hash } = createDeviceToken();
     const [row] = await this.database.db
       .update(device)
-      .set({ tokenHash: hash, tokenRotatedAt: new Date() })
+      .set({
+        tokenHash: hash,
+        tokenRotatedAt: new Date(),
+        approvedAt: null,
+        relayClientKey: null,
+        relayGrants: null,
+      })
       .where(and(eq(device.id, deviceId), eq(device.userId, userId)))
       .returning();
     return { device: presentDevice(row!), token };

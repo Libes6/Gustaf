@@ -10,7 +10,12 @@ import {
   type RelayHostPendingDevice,
   type RelayHostStatus,
 } from "@t3tools/contracts";
-import { bytesEqual, noiseKeyPairFromSecret, relaySafetyCode } from "@t3tools/shared/relayNoise";
+import {
+  bytesEqual,
+  noiseKeyPairFromSecret,
+  relayDeviceGrant,
+  relaySafetyCode,
+} from "@t3tools/shared/relayNoise";
 import {
   type RelayClientHello,
   formatRelayPairingLink,
@@ -75,6 +80,7 @@ export class RelayHost extends Context.Service<
     }) => Effect.Effect<RelayHostStatus, RelayHostError>;
     readonly setTrust: (input: {
       readonly enabled: boolean;
+      readonly approvalDeviceKey?: string | null | undefined;
     }) => Effect.Effect<RelayHostStatus, RelayHostError>;
   }
 >()("t3/relay/RelayHost") {}
@@ -118,7 +124,10 @@ const StoredDevice = Schema.Struct({
 type StoredDevice = typeof StoredDevice.Type;
 const StoredDevices = Schema.Array(StoredDevice);
 
-const StoredTrust = Schema.Struct({ enabled: Schema.Boolean });
+const StoredTrust = Schema.Struct({
+  enabled: Schema.Boolean,
+  approvalDeviceKey: Schema.optional(Schema.NullOr(Schema.String)),
+});
 const decodeStoredTrust = Schema.decodeUnknownOption(StoredTrust);
 
 /** What a pending request asks for beyond a QR scan. */
@@ -233,11 +242,13 @@ const make = Effect.fn("RelayHost.make")(function* (
     Effect.map(Option.getOrElse((): ReadonlyArray<StoredDevice> => [])),
     Effect.orElseSucceed((): ReadonlyArray<StoredDevice> => []),
   );
-  let trusting = yield* readText(TRUST_SECRET).pipe(
+  const savedTrust = yield* readText(TRUST_SECRET).pipe(
     Effect.map(Option.flatMap((text) => decodeStoredTrust(parseJson(text)))),
-    Effect.map(Option.exists((stored) => stored.enabled)),
-    Effect.orElseSucceed(() => false),
+    Effect.map(Option.getOrNull),
+    Effect.orElseSucceed(() => null),
   );
+  let trusting = savedTrust?.enabled ?? false;
+  let approvalDeviceKey = savedTrust?.approvalDeviceKey ?? null;
   let connection: RelayHostConnectionState | null = null;
   let engine: RelayHostEngine | null = null;
   let offer: { secret: string; view: RelayHostPairingOffer } | null = null;
@@ -286,6 +297,8 @@ const make = Effect.fn("RelayHost.make")(function* (
         pending: [...pending.values()].map((approval) => approval.view),
         ...(offer ? { offer: offer.view } : {}),
         trustOtherDevices: trusting,
+        approvalDeviceKey,
+        hostKey,
       };
     });
 
@@ -412,13 +425,74 @@ const make = Effect.fn("RelayHost.make")(function* (
       ).pipe(Effect.ignore);
     });
 
+  const verifyAccountGrant = (deviceId: string, key: string) =>
+    Effect.promise(async () => {
+      const active = credential;
+      const issuer = approvalDeviceKey;
+      if (!active || !issuer) return false;
+      try {
+        const response = await fetch(
+          new URL(`/v1/devices/${encodeURIComponent(deviceId)}/host-grant`, active.relayUrl),
+          {
+            headers: { authorization: `Bearer ${active.token}` },
+            redirect: "error",
+            signal: AbortSignal.timeout(5000),
+          },
+        );
+        if (!response.ok) return response.status === 403 || response.status === 401 ? false : null;
+        const result = await response.json();
+        if (credential !== active || approvalDeviceKey !== issuer) return false;
+        const chain = result.chain ?? [{ ...result, deviceId }];
+        if (!Array.isArray(chain) || chain.length > 32) return false;
+        let expectedId = deviceId,
+          expectedKey = key;
+        for (const grant of chain) {
+          if (
+            grant.deviceId !== expectedId ||
+            grant.key !== expectedKey ||
+            grant.hostKey !== hostKey
+          )
+            return false;
+          const expected = relayDeviceGrant(
+            hostKeyPair,
+            fromBase64Url(grant.issuer),
+            hostKeyPair.publicKey,
+            fromBase64Url(expectedKey),
+            expectedId,
+          );
+          if (!bytesEqual(fromBase64Url(grant.proof), expected)) return false;
+          if (grant.issuer === issuer) return true;
+          expectedId = grant.issuerId;
+          expectedKey = grant.issuer;
+        }
+        return false;
+      } catch {
+        return null;
+      }
+    });
+
   /** Runs inside the engine's callback: decides about a client whose handshake completed. */
   const admit = Effect.fn("RelayHost.admit")(function* (client: {
+    readonly clientDeviceId: string;
     readonly clientKey: string;
     readonly hello: RelayClientHello;
     readonly closed: Promise<void>;
   }) {
     const now = yield* Clock.currentTimeMillis;
+    if (client.hello.accountGrant) {
+      if (!(yield* verifyAccountGrant(client.clientDeviceId, client.clientKey)))
+        return reject("rejected");
+      if (!client.hello.accountPairing) return ready();
+      return yield* auth
+        .createPairingLink({
+          ttl: PAIRING_TOKEN_TTL,
+          label: `Gustaf account grant ${client.clientDeviceId} ${client.clientKey}`,
+        })
+        .pipe(
+          Effect.map((link) => ready(link.credential)),
+          Effect.catch(() => Effect.succeed(reject("policy"))),
+        );
+    }
     const known = devices.some((device) => device.key === client.clientKey);
     yield* noteSeen(client.clientKey, now);
     const secret = client.hello.pairingSecret;
@@ -612,6 +686,12 @@ const make = Effect.fn("RelayHost.make")(function* (
       for (const approval of pending.values()) {
         if (approval.key === device.key) approval.settle(reject("rejected"));
       }
+      if (approvalDeviceKey === device.key) {
+        yield* secrets
+          .set(TRUST_SECRET, encodeJson({ enabled: trusting }))
+          .pipe(Effect.mapError(storageError));
+        approvalDeviceKey = null;
+      }
       engine?.disconnectClient(device.key);
       // Sessions from before labels carried the key are `<name> (relay)`: ended too, at the risk
       // of another device that shares the name, which only has to pair again.
@@ -624,16 +704,37 @@ const make = Effect.fn("RelayHost.make")(function* (
 
   const setTrust: RelayHost["Service"]["setTrust"] = Effect.fn("RelayHost.setTrust")(
     function* (input) {
-      if (trusting === input.enabled) return yield* status();
+      const issuer =
+        input.approvalDeviceKey === undefined ? approvalDeviceKey : input.approvalDeviceKey;
+      if (issuer && !/^[A-Za-z0-9_-]{43}$/.test(issuer))
+        return yield* new RelayHostError({ reason: "not_found" });
+      if (trusting === input.enabled && issuer === approvalDeviceKey) return yield* status();
       yield* secrets
-        .set(TRUST_SECRET, encodeJson({ enabled: input.enabled }))
+        .set(TRUST_SECRET, encodeJson({ enabled: input.enabled, approvalDeviceKey: issuer }))
         .pipe(Effect.mapError(storageError));
+      approvalDeviceKey = issuer;
       trusting = input.enabled;
       // Sessions nobody was asked about end now; the ones the user allowed by hand stay.
       if (!input.enabled) yield* endSessions(isTrustedSession);
       return yield* status();
     },
   );
+
+  // Environment sessions also work on direct routes. Recheck their grant after restart and while online.
+  yield* Effect.forever(
+    Effect.gen(function* () {
+      const sessions = yield* auth.listSessions();
+      for (const session of sessions) {
+        const match = /^Gustaf account grant ([0-9a-f-]{36}) ([A-Za-z0-9_-]{43})$/.exec(
+          session.client.label ?? "",
+        );
+        if (match && (yield* verifyAccountGrant(match[1]!, match[2]!)) === false) {
+          engine?.disconnectClient(match[2]!);
+          yield* auth.revokeSession(session.sessionId);
+        }
+      }
+    }).pipe(Effect.ignore, Effect.andThen(Effect.sleep("1 minute"))),
+  ).pipe(Effect.forkScoped);
 
   return RelayHost.of({
     status,

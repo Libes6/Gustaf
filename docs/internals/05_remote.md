@@ -95,6 +95,12 @@ behaves like a link request ([`RelayHost`](../../apps/server/src/relay/RelayHost
   works on any route and closing the tunnel alone would not end it. Turning trust off ends only the
   marked sessions; revoking a device ends all of its sessions and its tunnel.
 
+Hosts can also designate a device to approve laptops on their behalf. This uses a separate
+`accountGrant` handshake. Each grant binds the requesting device ID and Noise key to one host
+key. The host checks the proof against its locally designated approver, including any chain of
+delegation. The account service supplies the host catalog and current grant status. Hosts check
+grants on admission and periodically recheck sessions because the same session works on direct routes.
+
 ## Hosted web is a client
 
 Gustaf ships no hosted web app. A build that serves one sets `VITE_HOSTED_APP_URL` (web) or

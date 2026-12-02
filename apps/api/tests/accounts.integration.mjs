@@ -391,3 +391,70 @@ NodeTest.test(
     });
   },
 );
+
+NodeTest.test(
+  "only one simultaneous first registration wins, even after it is revoked",
+  async () => {
+    await withApi(async ({ base, api }) => {
+      const session = await signIn(base, githubUser("bootstrap"));
+      const auth = { bearer: session.bearer };
+      const registrations = await Promise.all([
+        registerDevice(api, auth, "Phone", "phone"),
+        registerDevice(api, auth, "Laptop", "computer"),
+      ]);
+      const first = registrations.filter((result) => result.firstDevice);
+      NodeAssert.equal(first.length, 1);
+      NodeAssert.equal(
+        (await api(`/v1/devices/${first[0].device.id}`, { auth, method: "DELETE" })).status,
+        204,
+      );
+      NodeAssert.equal((await registerDevice(api, auth, "Next", "computer")).firstDevice, false);
+    });
+  },
+);
+
+NodeTest.test(
+  "one approval supplies separate proofs to two hosts and rotating the laptop token revokes both",
+  async () => {
+    await withApi(async ({ base, api }) => {
+      const owner = await signIn(base, githubUser("trust"));
+      const register = (name, kind) => registerDevice(api, { bearer: owner.bearer }, name, kind);
+      const phone = await register("Phone", "phone");
+      const laptop = await register("Laptop", "computer");
+      const hosts = await Promise.all([
+        register("Mac", "computer"),
+        register("Windows", "computer"),
+      ]);
+      const key = () => NodeCrypto.randomBytes(32).toString("base64url");
+      const issuer = key(),
+        recipient = key();
+      const post = (actor, path, body) =>
+        api(path, { auth: { bearer: actor.token }, method: "POST", body });
+      for (const [actor, value] of [
+        [phone, issuer],
+        [laptop, recipient],
+      ]) {
+        NodeAssert.equal((await post(actor, "/v1/devices/self/key", { key: value })).status, 204);
+      }
+      const grants = Object.fromEntries(
+        hosts.map((host) => [host.device.id, { hostKey: key(), issuer, proof: key() }]),
+      );
+      const approve = "/v1/devices/" + laptop.device.id + "/approve";
+      NodeAssert.equal((await post(laptop, approve, { key: recipient, grants })).status, 403);
+      NodeAssert.equal((await post(phone, approve, { key: recipient, grants })).status, 204);
+      const read = (host) =>
+        api("/v1/devices/" + laptop.device.id + "/host-grant", { auth: { bearer: host.token } });
+      for (const host of hosts) {
+        const result = await read(host);
+        NodeAssert.equal(result.status, 200);
+        NodeAssert.equal(result.body.key, recipient);
+        NodeAssert.equal(result.body.proof, grants[host.device.id].proof);
+      }
+      await api("/v1/devices/" + laptop.device.id + "/token", {
+        auth: { bearer: owner.bearer },
+        method: "POST",
+      });
+      for (const host of hosts) NodeAssert.equal((await read(host)).status, 403);
+    });
+  },
+);

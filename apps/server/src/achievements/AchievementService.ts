@@ -144,7 +144,13 @@ const make = Effect.gen(function* () {
     `),
     scheduled_task_ran: exists(sql`
       SELECT 1 FROM scheduled_tasks
-      WHERE run_count >= 1 AND last_run_status = 'succeeded' LIMIT 1
+      WHERE run_count >= 1 AND last_run_status = 'succeeded'
+      UNION ALL
+      SELECT 1 FROM orchestration_v2_projection_runs AS run
+      JOIN orchestration_v2_projection_messages AS message
+        ON message.message_id = json_extract(run.payload_json, '$.userMessageId')
+      WHERE run.status = 'completed' AND json_extract(message.payload_json, '$.scheduledTaskId') IS NOT NULL
+      LIMIT 1
     `),
     worktree_created: exists(sql`
       SELECT 1 FROM orchestration_v2_projection_threads
@@ -287,7 +293,7 @@ const make = Effect.gen(function* () {
               AND type IN ('command_execution', 'file_change', 'file_search', 'web_search', 'dynamic_tool')
           ) AS tools,
           (SELECT COUNT(*) FROM orchestration_v2_projection_turn_items
-            WHERE thread_id = ${threadId} AND type = 'compaction'
+            WHERE thread_id = ${threadId} AND run_id = ${runId} AND type = 'compaction'
           ) AS compactions,
           (SELECT MAX(
               json_extract(turn.payload_json, '$.tokenUsage.usedTokens') * 1.0

@@ -1,3 +1,6 @@
+import { useEffect, useState } from "react";
+import type { RelayTrustStatus } from "@t3tools/client-runtime/gustaf-relay";
+import { gustafRelay } from "../relay/relayPool";
 import Constants from "expo-constants";
 import { Image } from "expo-image";
 import { msg, T, useGT, useMessages } from "gt-react-native";
@@ -78,6 +81,38 @@ function SignedInAccount(props: { readonly user: AccountUser }) {
   const gt = useGT();
   const messages = useMessages();
   const account = useAccount();
+  const [trust, setTrust] = useState<RelayTrustStatus | null>(null);
+  const [trustError, setTrustError] = useState<string | null>(null);
+  const self = trust?.devices.find((d) => d.id === trust.self && d.id === account.phoneDeviceId);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Other devices request approval while Account is open.
+  useEffect(() => {
+    if (!account.phoneDeviceId) return;
+    let active = true;
+    const refresh = () =>
+      gustafRelay.trustStatus().then(
+        (value) => {
+          if (active) setTrust(value);
+        },
+        () => {
+          if (active) setTrust(null);
+        },
+      );
+    void refresh();
+    const timer = setInterval(() => void refresh(), 5000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [account.phoneDeviceId]);
+  const changeTrust = async (work: () => Promise<unknown>) => {
+    try {
+      setTrustError(null);
+      await work();
+      setTrust(await gustafRelay.trustStatus());
+    } catch (cause) {
+      setTrustError(String(cause));
+    }
+  };
   const rows = account.devices
     ? accountDeviceRows(account.devices, account.phoneDeviceId, messages)
     : null;
@@ -160,6 +195,35 @@ function SignedInAccount(props: { readonly user: AccountUser }) {
       </View>
 
       <SettingsSection title={gt("Devices")}>
+        {trustError && <ErrorBanner message={trustError} />}
+        {self?.key && !self.approvedAt && <Text selectable>{self.key}</Text>}
+        {self && !self.approvedAt && trust?.canClaim && (
+          <Button
+            label={gt("Trust this device")}
+            onPress={() => void changeTrust(() => gustafRelay.claimFirstDevice())}
+          />
+        )}
+        {self?.approvedAt &&
+          trust?.devices
+            .filter((d) => d.key && !d.approvedAt)
+            .map((d) => (
+              <ListActionRow
+                key={d.id}
+                icon="laptopcomputer"
+                label={gt("Approve {name}", { name: d.name })}
+                description={d.key!}
+                onPress={() =>
+                  Dialog.confirm({
+                    title: gt("Approve device"),
+                    message: d.key!,
+                    confirmText: gt("Approve"),
+                    cancelText: gt("Cancel"),
+                    onConfirm: () =>
+                      void changeTrust(() => gustafRelay.approveDevice(d.id, d.key!)),
+                  })
+                }
+              />
+            ))}
         {rows === null ? (
           <View className="p-4">
             <AppActivityIndicator />

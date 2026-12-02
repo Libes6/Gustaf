@@ -148,6 +148,14 @@ it.effect("a command id reused concurrently for two threads succeeds for only on
       }
     }
     const noOpReplay = yield* closeShare(threadIds[noOpWinner]!);
+    const conflicting = yield* orchestrator
+      .dispatch({
+        type: "thread.stop",
+        commandId: CommandId.make("command:shared-noop"),
+        threadId: threadIds[noOpWinner]!,
+      })
+      .pipe(Effect.flip);
+    assert.equal(conflicting._tag, "OrchestratorCommandIdConflictError");
     const noOpSuccess = noOpExits[noOpWinner]!;
     if (Exit.isSuccess(noOpSuccess)) {
       assert.equal(noOpReplay.sequence, noOpSuccess.value.sequence);

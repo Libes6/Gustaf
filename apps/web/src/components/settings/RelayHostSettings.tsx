@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { useFormattingLocale } from "../../i18n/I18nProvider";
+import { desktopRelay } from "../../relay/desktopRelay";
 import { shellAccount } from "../../shellAccount";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { relayHostEnvironment } from "../../state/relayHost";
@@ -246,6 +247,31 @@ function RelayHostSettings({ environmentId }: { environmentId: EnvironmentId }) 
           }
         />
       ))}
+      {desktopRelay && status.deviceId && status.hostKey ? (
+        <SettingsRow
+          title={gt("Approve devices from this computer")}
+          control={
+            <Button
+              size="sm"
+              disabled={busy}
+              onClick={() =>
+                runStatusMutation(async () => {
+                  const key = await desktopRelay!.ownKey();
+                  const result = await setTrust({
+                    environmentId,
+                    input: { enabled: status.trustOtherDevices === true, approvalDeviceKey: key },
+                  });
+                  if (result._tag === "Success")
+                    await desktopRelay!.rememberLocalHost(status.deviceId!, status.hostKey!);
+                  return result;
+                })
+              }
+            >
+              <T>Use this computer</T>
+            </Button>
+          }
+        />
+      ) : null}
       {status.devices.map((device) => (
         <SettingsRow
           key={device.key}
@@ -275,16 +301,43 @@ function RelayHostSettings({ environmentId }: { environmentId: EnvironmentId }) 
                   })
           }
           control={
-            <Button
-              size="sm"
-              variant="destructive-outline"
-              disabled={busy}
-              onClick={() =>
-                runStatusMutation(() => revokeDevice({ environmentId, input: { key: device.key } }))
-              }
-            >
-              <T>Revoke</T>
-            </Button>
+            <span className="flex gap-2">
+              {device.trusted && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() =>
+                    runStatusMutation(() =>
+                      setTrust({
+                        environmentId,
+                        input: {
+                          enabled: status.trustOtherDevices === true,
+                          approvalDeviceKey:
+                            status.approvalDeviceKey === device.key ? null : device.key,
+                        },
+                      }),
+                    )
+                  }
+                >
+                  {status.approvalDeviceKey === device.key
+                    ? gt("Stop approving from this device")
+                    : gt("Use for device approvals")}
+                </Button>
+              )}
+              <Button
+                size="sm"
+                variant="destructive-outline"
+                disabled={busy}
+                onClick={() =>
+                  runStatusMutation(() =>
+                    revokeDevice({ environmentId, input: { key: device.key } }),
+                  )
+                }
+              >
+                <T>Revoke</T>
+              </Button>
+            </span>
           }
         />
       ))}

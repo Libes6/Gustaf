@@ -179,17 +179,18 @@ function makeRegistry(
     const setProviderMaintenanceActionState = Effect.fn(
       "providerMaintenanceRunner.test.setProviderMaintenanceActionState",
     )(function* (input: {
-      readonly instanceId: ProviderInstanceId;
+      readonly instanceIds: ReadonlyArray<ProviderInstanceId>;
       readonly action: "update";
       readonly state: ServerProviderUpdateState | null;
     }) {
+      const targetIds = new Set(input.instanceIds);
       const updateState = input.state;
       if (updateState) {
         yield* Ref.update(updateStatesRef, (states) => [...states, updateState]);
       }
       return yield* Ref.updateAndGet(providersRef, (providers) =>
         providers.map((candidate) => {
-          if (candidate.instanceId !== input.instanceId) {
+          if (!targetIds.has(candidate.instanceId)) {
             return candidate;
           }
           if (!updateState) {
@@ -646,6 +647,50 @@ describe("providerMaintenanceRunner", () => {
             calls.push({ command, args });
             return { stdout: "updated" };
           }),
+        ),
+      ),
+    );
+  });
+
+  it.effect("moves update state to the siblings of a re-resolved installation", () => {
+    const BARE = ProviderInstanceId.make("codex_bare");
+    const KEG = ProviderInstanceId.make("codex_keg");
+    return Effect.gen(function* () {
+      const { registry } = yield* makeRegistry(
+        [
+          { ...baseProvider, version: "0.9.0" },
+          { ...baseProvider, instanceId: BARE, version: "0.9.0" },
+          { ...baseProvider, instanceId: KEG, version: "0.9.0" },
+        ],
+        { installedVersionAfterUpdate: "1.0.0" },
+      );
+      const updater = yield* makeTestRunner({
+        ...registry,
+        getProviderMaintenanceCapabilitiesForInstance: (instanceId, provider, options) =>
+          Effect.succeed(
+            makeProviderMaintenanceCapabilities({
+              provider,
+              packageName: "@openai/codex",
+              updateExecutable:
+                options?.fresh || instanceId === KEG ? "/opt/homebrew/bin/brew" : "brew",
+              updateArgs: ["upgrade", "--cask", "codex"],
+              updateLockKey: "homebrew",
+            }),
+          ),
+      });
+
+      const { providers } = yield* updater.updateProvider(CODEX_DRIVER);
+      const stateOf = (id: ProviderInstanceId) =>
+        providers.find((candidate) => candidate.instanceId === id)?.updateState?.status;
+      assert.strictEqual(stateOf(CODEX_INSTANCE_ID), "succeeded");
+      assert.strictEqual(stateOf(BARE), undefined);
+      assert.strictEqual(stateOf(KEG), "succeeded");
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          layerNonWindowsPlatform,
+          layerLatestVersionHttpClient("1.0.0"),
+          layerMockSpawner(() => ({ stdout: "updated" })),
         ),
       ),
     );

@@ -197,7 +197,13 @@ const DECISION_PATH = "/api/relay-host/decision";
 
 /** The running server's relay state, or the state after answering one request (`decision`). */
 const talkToServer = Effect.fn("relay.talkToServer")(
-  function* (baseDir: Option.Option<string>, decision: { id: string; approve: boolean } | null) {
+  function* (
+    baseDir: Option.Option<string>,
+    decision:
+      | { id: string; approve: boolean }
+      | { enabled: boolean; approvalDeviceKey: string | null }
+      | null,
+  ) {
     const running = yield* findRunningServer(baseDir);
     if (Option.isNone(running)) {
       return yield* new RelayCliError({ message: "No Gustaf server is running on this computer." });
@@ -206,13 +212,21 @@ const talkToServer = Effect.fn("relay.talkToServer")(
     return yield* withRelaySession(target, (token) =>
       Effect.gen(function* () {
         const client = yield* HttpClient.HttpClient;
-        const url = new URL(decision === null ? STATUS_PATH : DECISION_PATH, target.state.origin);
+        const url = new URL(
+          decision === null
+            ? STATUS_PATH
+            : "enabled" in decision
+              ? "/api/relay-host/trust"
+              : DECISION_PATH,
+          target.state.origin,
+        );
         const request =
           decision === null
             ? HttpClientRequest.get(url.toString())
-            : HttpClientRequest.post(url.toString()).pipe(
-                HttpClientRequest.bodyJsonUnsafe(decision),
-              );
+            : ("enabled" in decision
+                ? HttpClientRequest.put(url.toString())
+                : HttpClientRequest.post(url.toString())
+              ).pipe(HttpClientRequest.bodyJsonUnsafe(decision));
         const response = yield* client.execute(HttpClientRequest.bearerToken(request, token));
         if (response.status < 200 || response.status >= 300) {
           return yield* new RelayCliError({
@@ -310,12 +324,45 @@ const answerCommand = (name: "allow" | "deny", approve: boolean) =>
     ),
   );
 
+const approverCommand = Command.make("approver", {
+  baseDir: baseDirFlag,
+  key: Argument.String("paired-device-key-or-off"),
+}).pipe(
+  Command.withDescription(
+    "Choose the paired device whose approvals this host accepts, or off. Use list to see paired keys.",
+  ),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const status = yield* talkToServer(flags.baseDir, null);
+      if (flags.key === "list") {
+        yield* Console.log(
+          status.devices
+            .filter((d) => d.trusted)
+            .map((d) => d.name + "  " + d.key)
+            .join("\n"),
+        );
+        return;
+      }
+      if (flags.key !== "off" && !status.devices.some((d) => d.trusted && d.key === flags.key))
+        return yield* new RelayCliError({
+          message: "Choose a paired device from gustaf relay approver list.",
+        });
+      yield* talkToServer(flags.baseDir, {
+        enabled: status.trustOtherDevices === true,
+        approvalDeviceKey: flags.key === "off" ? null : flags.key,
+      });
+      yield* Console.log("Device approval settings saved.");
+    }).pipe(Effect.provide(FetchHttpClient.layer)),
+  ),
+);
+
 export const relayCommand = Command.make("relay").pipe(
   Command.withDescription("Connect this computer to the Gustaf relay without the desktop app."),
   Command.withSubcommands([
     loginCommand,
     logoutCommand,
     requestsCommand,
+    approverCommand,
     answerCommand("allow", true),
     answerCommand("deny", false),
   ]),

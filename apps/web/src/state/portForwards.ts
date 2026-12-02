@@ -27,8 +27,19 @@ const EMPTY_FORWARDS: ReadonlyArray<DesktopPortForward> = [];
 const previewBridge = () =>
   typeof window === "undefined" ? undefined : window.desktopBridge?.preview;
 
+const PORT_FORWARD_RETRY = Schedule.exponential("1 second").pipe(
+  Schedule.modifyDelay(({ duration }) =>
+    Effect.succeed(Duration.min(duration, Duration.seconds(30))),
+  ),
+);
+
+class PortForwardListError extends Schema.TaggedError<PortForwardListError>()(
+  "PortForwardListError",
+  { cause: Schema.Defect() },
+) {}
+
 /** Ports of other environments the desktop app forwards to this machine; empty elsewhere. */
-const portForwardsAtom = Atom.make(
+export const portForwardsAtom = Atom.make(
   Stream.callback<ReadonlyArray<DesktopPortForward>>((queue) =>
     Effect.gen(function* () {
       const bridge = previewBridge();
@@ -43,7 +54,10 @@ const portForwardsAtom = Atom.make(
         ),
         (unsubscribe) => Effect.sync(unsubscribe),
       );
-      const initial = yield* Effect.promise(() => bridge.listPortForwards());
+      const initial = yield* Effect.tryPromise({
+        try: () => bridge.listPortForwards(),
+        catch: (cause) => new PortForwardListError({ cause }),
+      }).pipe(Effect.retry(PORT_FORWARD_RETRY), Effect.orDie);
       if (!changed) Queue.offerUnsafe(queue, initial);
       return yield* Effect.never;
     }),
@@ -80,13 +94,6 @@ class PortForwardLocalityError extends Schema.TaggedError<PortForwardLocalityErr
   }
 }
 
-// A probe can fail while the environment is briefly unreachable (a reconnect race); retry it.
-const LOCALITY_RETRY_SCHEDULE = Schedule.exponential("1 second").pipe(
-  Schedule.modifyDelay(({ duration }) =>
-    Effect.succeed(Duration.min(duration, Duration.seconds(30))),
-  ),
-);
-
 const localityResultAtom = Atom.family((environmentId: EnvironmentId) =>
   Atom.make((get) => {
     // Each established connection probes anew, so a failed probe never outlives a reconnect.
@@ -100,7 +107,7 @@ const localityResultAtom = Atom.family((environmentId: EnvironmentId) =>
       try: () => bridge.sharesLoopback(environmentId),
       catch: (cause) => new PortForwardLocalityError({ environmentId, cause }),
     }).pipe(
-      Effect.retry(LOCALITY_RETRY_SCHEDULE),
+      Effect.retry(PORT_FORWARD_RETRY),
       Effect.map((shares): ForwardLocality => (shares ? "local" : "remote")),
     );
   }).pipe(

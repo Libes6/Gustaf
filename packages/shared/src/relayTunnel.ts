@@ -115,6 +115,7 @@ export interface RelayClientHello {
   /** The access the client asks for as a linked environment (`AuthMcpClientAccess`). */
   readonly peerLink?: { readonly access: string };
   /** Asks to pair as a client with no QR code: the computer's user answers, with the safety code. */
+  readonly accountGrant?: boolean;
   readonly accountPairing?: true;
 }
 

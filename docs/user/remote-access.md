@@ -425,8 +425,8 @@ environment of an already running Gustaf server.
 
 When your phone or another computer is signed in to the same Gustaf account as the
 computer you want to reach, the Gustaf relay connects them on any network, with no
-address or Tailscale. Sign in first: the desktop app under **Account** (register the
-computer there), the phone under **Settings → Account** (**Register this phone**), or
+address or Tailscale. Sign in first: the desktop app under **Account** (signing in registers the computer; if registration
+needs a retry, choose **Register this computer**), the phone under **Settings → Account** (**Register this phone**), or
 `gustaf relay login` in a terminal on a computer with no screen.
 
 **Pick the computer from your account.** On the phone, **Add environment** lists the
@@ -440,8 +440,7 @@ started this yourself. The request waits up to five minutes, goes away if you ca
 and only a few can wait at once. On a computer with no screen, `gustaf relay requests`
 lists what waits, with the safety code, and `gustaf relay allow <id>` answers.
 
-Being signed in to the same account is never enough by itself: a device the computer
-has not seen is always allowed by a person at that computer. If the phone says the
+Being signed in to the same account is never enough by itself: approve a new device at the computer or use a [designated approving device](#approve-a-laptop-once-for-several-computers). If the phone says the
 computer is offline, check that Gustaf is running there and signed in to the same
 account. If it says the computer's Gustaf cannot pair from your account's list, update
 Gustaf there, or use **Connect a device** in the same section: it shows a code to scan
@@ -659,6 +658,20 @@ any other thread on web and desktop, and a shorter read-only list on mobile.
   Linked environments must be on there. Both machines need a version of Gustaf
   that has this view.
 
+### Continue a thread on another machine
+
+A thread can move to a linked machine with its conversation and its code: commits you have not pushed, uncommitted edits and new files. Choose **Continue on another machine** from the thread's menu or the command palette (the thread's long-press menu on mobile), then pick the machine. The thread has to be idle.
+
+You can also tell the agent to move it, for example "I need to wrap up, move this to my VPS". The agent can only ask: a card in the thread lets you pick the machine and confirm, or decline. Once you accept, the agent finishes its reply, then the thread moves and picks up where it said it would. Sending a message before then cancels the move.
+
+If you choose a machine this app is connected to and it still needs a link, you can set up that link from the move card. If the project is missing, choose **Add project and move** to clone it on the destination as part of the move.
+
+The thread continues there in a new worktree of the project with the same repository, and the copy here becomes read-only with a way to open it there. Ignored files such as `.env` stay behind, and a move larger than 50 MB asks you to push the branch first. A long conversation arrives with its most recent messages. Thread moves require a repository without Git submodules.
+
+If the other machine's branch has commits this one lacks, the move is refused and nothing changes on either side. Repositories with Git LFS files stay on the source machine.
+
+Over a link with less than full access, the thread arrives limited the way that link's delegated work is: it runs at most in the link's mode, and its agent cannot change your other threads there or use that machine's links. Moving it from an app that is also connected to the other machine lifts this. Otherwise open the thread there and choose **Make it a normal thread**.
+
 ## Manage or revoke access
 
 On the host, **Settings → Sharing & access** lets authorized administrators create
@@ -785,3 +798,15 @@ whichever connection you reach it through.
 
 Switch **Local environment** back on in the same place to restart with your previous local
 settings.
+
+### Approve a laptop once for several computers
+
+Choose the phone or desktop app that will approve new devices. In **Settings → Account**, register it and, if offered, select **Trust this device**. A new account uses its first registered device. For an existing account, the oldest remaining registration can claim that role if its original credential still works.
+
+Pair the approving device with each host once and compare the safety codes. On each host, under **Sharing & access → Any network (Gustaf relay)**, select **Use for device approvals** beside that device. On a headless server, use `gustaf relay approver list` and then `gustaf relay approver <key>`. A desktop approving access to its own host sets that up when you approve the laptop.
+
+1. Sign in on the laptop and open **Settings → Account** to see its device approval code.
+2. Open **Account** on the approving device. Match the laptop’s name and code and choose **Approve device**.
+3. Keep Gustaf open on the laptop. Its sidebar adds each available approved environment with its projects and threads. A host that was offline appears when it comes back online.
+
+Remove the laptop under **Account** to revoke its grants. A host checks grants on each new tunnel and periodically ends existing sessions after revocation. On a host, **Stop approving from this device** or `gustaf relay approver off` withdraws that device’s authority there.

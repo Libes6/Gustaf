@@ -101,6 +101,12 @@ export const device = pgTable(
     name: text("name").notNull(),
     kind: deviceKind("kind").notNull(),
     tokenHash: text("token_hash").notNull().unique(),
+    relayClientKey: text("relay_client_key"),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    relayGrants:
+      jsonb("relay_grants").$type<
+        Record<string, { hostKey: string; issuer: string; issuerId: string; proof: string }>
+      >(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     tokenRotatedAt: timestamp("token_rotated_at", { withTimezone: true }).notNull().defaultNow(),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
@@ -113,6 +119,14 @@ export const device = pgTable(
   },
   (table) => [index("device_user_id_idx").on(table.userId)],
 );
+
+export const deviceTrustBootstrap = pgTable("device_trust_bootstrap", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  // Null marks a pre-migration account. Revoking a device must never reopen initial registration.
+  firstDeviceId: uuid("first_device_id"),
+});
 
 // App sign-in handoff (docs/internals/app-sign-in.md). The request id and the code are stored
 // only as SHA-256 hashes; expired rows are deleted by the next write.

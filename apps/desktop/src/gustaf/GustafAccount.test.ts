@@ -296,6 +296,7 @@ describe("GustafAccount service", () => {
             assert.strictEqual(signedIn.user?.id, "user-1");
             assert.isFalse("token" in signedIn);
 
+            assert.strictEqual(signedIn.deviceId, "dev-1");
             const registered = yield* account.registerThisComputer;
             assert.strictEqual(registered.deviceId, "dev-1");
 

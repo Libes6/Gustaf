@@ -1,5 +1,6 @@
 interface CorsRequest {
   method: string;
+  url?: string;
   headers: Record<string, string | string[] | undefined>;
 }
 
@@ -28,6 +29,23 @@ export function corsHeaders(request: CorsRequest, allowedOrigins: readonly strin
 export function corsMiddleware(allowedOrigins: readonly string[]) {
   return (request: CorsRequest, response: CorsResponse, next: () => void) => {
     response.setHeader("vary", "Origin");
+    // Desktop renderers have local origins. These routes exclusively authenticate device bearers.
+    const path = request.url?.split("?")[0];
+    if (
+      path &&
+      /^\/v1\/(?:relay\/hosts|devices\/(?:trust|self\/(?:claim|key)|[0-9a-f-]{36}\/approve))$/.test(
+        path,
+      )
+    ) {
+      response.setHeader("access-control-allow-origin", "*");
+      if (request.method === "OPTIONS") {
+        response.setHeader("access-control-allow-methods", "GET, POST");
+        response.setHeader("access-control-allow-headers", "authorization, content-type");
+        response.statusCode = 204;
+        return response.end();
+      }
+      return next();
+    }
     const headers = corsHeaders(request, allowedOrigins);
     if (!headers) return next();
     for (const [name, value] of Object.entries(headers)) response.setHeader(name, value);

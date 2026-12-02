@@ -1,7 +1,12 @@
 import { T, useGT, useMessages } from "gt-react";
 import { LogInIcon, UserIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
+import type { RelayTrustStatus } from "@t3tools/client-runtime/gustaf-relay";
+import { usePrimaryEnvironmentId } from "../../state/environments";
+import { relayHostEnvironment } from "../../state/relayHost";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { desktopRelay } from "../../relay/desktopRelay";
 import { ensureLocalApi } from "../../localApi";
 import {
   shellAccount,
@@ -82,6 +87,64 @@ function AccountSettings({ account }: { account: ShellAccount }) {
   const searchableSetting = useSearchableSetting();
   const query = useEnvironmentQuery(shellAccountAtom, m);
   const [pending, setPending] = useState<Pending>(null);
+  const [trust, setTrust] = useState<RelayTrustStatus | null>(null);
+  const deviceId = query.data?.devices?.find((device) => device.current)?.id;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A new laptop publishes its request to the account service.
+  useEffect(() => {
+    if (!deviceId || !desktopRelay) return;
+    let active = true;
+    const refresh = () =>
+      desktopRelay!.trustStatus().then(
+        (value) => {
+          if (active) setTrust(value);
+        },
+        () => {
+          if (active) setTrust(null);
+        },
+      );
+    void refresh();
+    const timer = setInterval(() => void refresh(), 5000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [deviceId]);
+  const self = trust?.devices.find((device) => device.id === deviceId && device.id === trust.self);
+  const changeTrust = async (work: () => Promise<unknown>) => {
+    try {
+      await work();
+      setTrust(await desktopRelay!.trustStatus());
+    } catch (error) {
+      toastManager.add({
+        type: "error",
+        title: gt("Account action failed"),
+        description: String(error),
+      });
+    }
+  };
+  const primaryId = usePrimaryEnvironmentId();
+  const hostStatus = useAtomCommand(relayHostEnvironment.status, { reportFailure: false });
+  const hostTrust = useAtomCommand(relayHostEnvironment.setTrust);
+  async function approveLaptop(id: string, key: string) {
+    const relay = desktopRelay;
+    if (!relay || !self || self.id !== deviceId) return;
+    if (primaryId) {
+      const result = await hostStatus({ environmentId: primaryId, input: null });
+      if (result._tag === "Success" && result.value.deviceId === self.id && result.value.hostKey) {
+        const local = result.value;
+        if (!local.approvalDeviceKey) {
+          const changed = await hostTrust({
+            environmentId: primaryId,
+            input: { enabled: local.trustOtherDevices === true, approvalDeviceKey: self.key },
+          });
+          if (changed._tag !== "Success") throw new Error(gt("Account action failed"));
+        }
+        if (!local.approvalDeviceKey || local.approvalDeviceKey === self.key)
+          await relay.rememberLocalHost(self.id, result.value.hostKey);
+      }
+    }
+    await relay.approveDevice(id, key);
+  }
   const [reporting, setReporting] = useState(false);
   // A sign-in the user cancelled rejects too; that is not an error worth a toast.
   const cancelledSignIn = useRef(false);
@@ -213,6 +276,36 @@ function AccountSettings({ account }: { account: ShellAccount }) {
           {reporting ? (
             <ReportProblemDialog account={account} onClose={() => setReporting(false)} />
           ) : null}
+          {self?.key && !self.approvedAt && (
+            <SettingsRow
+              title={gt("Device approval code")}
+              description={self.key}
+              control={
+                trust?.canClaim ? (
+                  <Button onClick={() => void changeTrust(() => desktopRelay!.claimFirstDevice())}>
+                    <T>Trust this device</T>
+                  </Button>
+                ) : undefined
+              }
+            />
+          )}
+          {self?.approvedAt &&
+            trust?.devices
+              .filter((device) => device.key && !device.approvedAt)
+              .map((device) => (
+                <SettingsRow
+                  key={device.id}
+                  title={device.name}
+                  description={device.key!}
+                  control={
+                    <Button
+                      onClick={() => void changeTrust(() => approveLaptop(device.id, device.key!))}
+                    >
+                      <T>Approve device</T>
+                    </Button>
+                  }
+                />
+              ))}
           {orderDevices(devices ?? []).map((device) => (
             <SettingsRow
               key={device.id}

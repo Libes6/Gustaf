@@ -66,6 +66,8 @@ export const RelayHostStatus = Schema.Struct({
   offer: Schema.optional(RelayHostPairingOffer),
   /** "Trust my other devices": off unless the user turned it on. Absent on older servers. */
   trustOtherDevices: Schema.optional(Schema.Boolean),
+  approvalDeviceKey: Schema.optional(Schema.NullOr(Schema.String)),
+  hostKey: Schema.optional(Schema.String),
 });
 export type RelayHostStatus = typeof RelayHostStatus.Type;
 
@@ -87,5 +89,8 @@ export const RelayHostRevokeInput = Schema.Struct({ key: TrimmedNonEmptyString }
 export type RelayHostRevokeInput = typeof RelayHostRevokeInput.Type;
 
 /** Turns "Trust my other devices" on or off; off also ends the sessions it let in. */
-export const RelayHostTrustInput = Schema.Struct({ enabled: Schema.Boolean });
+export const RelayHostTrustInput = Schema.Struct({
+  enabled: Schema.Boolean,
+  approvalDeviceKey: Schema.optional(Schema.NullOr(Schema.String)),
+});
 export type RelayHostTrustInput = typeof RelayHostTrustInput.Type;

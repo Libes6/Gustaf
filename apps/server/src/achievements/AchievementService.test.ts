@@ -1030,12 +1030,34 @@ it.effect("unlocks context_to_spare after a low-fill tool-heavy completed run", 
     const { threadId, runId } = yield* seedSpareContextRun({
       suffix: "context-spare",
       toolCount: 5,
-      compaction: false,
+      compaction: true,
       fill: 0.1,
     });
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE orchestration_v2_projection_turn_items SET run_id = 'previous-run'
+      WHERE thread_id = ${threadId} AND type = 'compaction'`;
     const service = yield* AchievementService.AchievementService;
     yield* service.checkRun({ threadId, runId });
     expect(hasUnlock(yield* current, "context_to_spare")).toBe(true);
+  }).pipe(Effect.provide(layerWithProjections)),
+);
+
+it.effect("remembers a completed scheduled run after its task row is gone", () =>
+  Effect.gen(function* () {
+    const { threadId, runId } = yield* seedSpareContextRun({
+      suffix: "scheduled-history",
+      toolCount: 0,
+      compaction: false,
+      fill: null,
+    });
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO orchestration_v2_projection_messages
+      (message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json, search_text)
+      VALUES ('message:scheduled-history', ${threadId}, ${runId}, 'user', 0,
+        '2026-12-01', '2026-12-01', '{"scheduledTaskId":"removed-task"}', '')`;
+    const service = yield* AchievementService.AchievementService;
+    yield* service.checkHistory;
+    expect(hasUnlock(yield* current, "scheduled_task_ran")).toBe(true);
   }).pipe(Effect.provide(layerWithProjections)),
 );
 

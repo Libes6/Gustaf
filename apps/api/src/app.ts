@@ -142,7 +142,7 @@ export async function createApp(
       next();
     },
   );
-  if (config.auth && config.auth.adminOrigins.length > 0) {
+  if (config.auth) {
     app.use(corsMiddleware(config.auth.adminOrigins));
   }
   if (config.auth) {

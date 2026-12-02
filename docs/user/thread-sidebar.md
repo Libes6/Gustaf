@@ -61,6 +61,12 @@ in a new thread's model picker to add or remove them. A regular click returns to
 single model. Choose a base branch and send. Each selection starts a separate thread
 and worktree while you stay in the new thread composer. This requires a Git project.
 
+## Move a thread to another project
+
+Choose **Move to project…** from an idle thread’s menu and select a project on the same machine. The thread keeps its history and link. Its next turn runs in the destination project. Files stay in their original folder.
+
+If the workspace folder disappears, choose **Change project folder** to locate the project, or **Choose folder** to repair a single thread’s worktree. After restoring a folder yourself, choose **Check again**. **Continue without project** gives the thread an empty workspace.
+
 ## Pin and reorder threads
 
 Pin a thread from its menu to keep it above your active work.

@@ -64,6 +64,27 @@
       "when": 1794578670049,
       "tag": "0008_client_config",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796204672336,
+      "tag": "0009_first_device",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796205611532,
+      "tag": "0010_device_approvals",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796205711872,
+      "tag": "0011_relay_host_grants",
+      "breakpoints": true
     }
   ]
 }

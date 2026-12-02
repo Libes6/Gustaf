@@ -17,7 +17,11 @@ async function listen(server: NodeHttp.Server) {
 }
 
 /** The cloud relay reduced to one host and its clients, same wire format as apps/api. */
-export async function startRelay() {
+export function startRelay() {
+  return startRelayWithGrant();
+}
+
+export async function startRelayWithGrant(grantForClient?: () => unknown) {
   const server = NodeHttp.createServer((request, response) => {
     // `GET /v1/relay/hosts` as the API answers a device: the account's computers and who is online.
     if (request.url === "/v1/relay/hosts") {
@@ -31,6 +35,16 @@ export async function startRelay() {
           ],
         }),
       );
+      return;
+    }
+    if (
+      grantForClient &&
+      request.url === "/v1/devices/pixel/host-grant" &&
+      request.headers.authorization === `Bearer ${HOST_TOKEN}`
+    ) {
+      response
+        .writeHead(200, { "content-type": "application/json" })
+        .end(JSON.stringify(grantForClient()));
       return;
     }
     response.writeHead(404).end();

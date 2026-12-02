@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   type CanActivate,
   Controller,
@@ -54,6 +55,17 @@ export const CurrentDevice = createParamDecorator(
     context.switchToHttp().getRequest<DeviceRequest>().device!,
 );
 
+function clientKey(body: unknown) {
+  const key = (body as { key?: unknown } | null)?.key;
+  if (
+    typeof key !== "string" ||
+    !/^[A-Za-z0-9_-]{43}$/.test(key) ||
+    Buffer.from(key, "base64url").toString("base64url") !== key
+  )
+    throw new BadRequestException("Invalid device key");
+  return key;
+}
+
 @Controller("v1/devices")
 export class DevicesController {
   private readonly heartbeats = new FailureLimiter(
@@ -62,6 +74,69 @@ export class DevicesController {
   );
 
   constructor(private readonly devices: DevicesService) {}
+
+  @Get("trust")
+  @UseGuards(DeviceGuard)
+  trust(@CurrentDevice() caller: AuthenticatedDevice) {
+    return this.devices.trustStatus(caller);
+  }
+
+  @Post("self/claim")
+  @HttpCode(204)
+  @UseGuards(DeviceGuard)
+  claim(@CurrentDevice() caller: AuthenticatedDevice) {
+    return this.devices.claimFirst(caller);
+  }
+
+  @Post("self/key")
+  @HttpCode(204)
+  @UseGuards(DeviceGuard)
+  bind(@CurrentDevice() caller: AuthenticatedDevice, @Body() body: unknown) {
+    return this.devices.bindClientKey(caller, clientKey(body));
+  }
+
+  @Get(":id/host-grant")
+  @UseGuards(DeviceGuard)
+  grant(@CurrentDevice() caller: AuthenticatedDevice, @Param("id") id: string) {
+    if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id))
+      throw new BadRequestException("Invalid device id");
+    return this.devices.hostGrant(caller, id);
+  }
+
+  @Post(":id/approve")
+  @HttpCode(204)
+  @UseGuards(DeviceGuard)
+  approve(
+    @CurrentDevice() caller: AuthenticatedDevice,
+    @Param("id") id: string,
+    @Body() body: unknown,
+  ) {
+    if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id))
+      throw new BadRequestException("Invalid device id");
+    const grants = (body as { grants?: unknown } | null)?.grants;
+    if (
+      !grants ||
+      typeof grants !== "object" ||
+      Array.isArray(grants) ||
+      Object.keys(grants).length > 128
+    )
+      throw new BadRequestException("Invalid host grants");
+    const checked: Record<
+      string,
+      { hostKey: string; issuer: string; issuerId: string; proof: string }
+    > = {};
+    for (const [host, grant] of Object.entries(grants)) {
+      if (!/^[0-9a-f-]{36}$/i.test(host) || !grant)
+        throw new BadRequestException("Invalid host grant");
+      checked[host] = {
+        issuerId: caller.id,
+        hostKey: clientKey({ key: grant.hostKey }),
+        issuer: clientKey({ key: grant.issuer }),
+        proof: clientKey({ key: grant.proof }),
+      };
+    }
+    return this.devices.approve(caller, id, clientKey(body), checked);
+  }
 
   @Get("self")
   @UseGuards(DeviceGuard)

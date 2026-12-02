@@ -10,11 +10,30 @@ vi.mock("./session", () => ({
   },
 }));
 
-const { forwardLocalitiesAtom } = await import("./portForwards");
+const { forwardLocalitiesAtom, portForwardsAtom } = await import("./portForwards");
 
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+it("recovers the forwarded ports list after an initial IPC failure", async () => {
+  vi.useFakeTimers();
+  const listPortForwards = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("unavailable"))
+    .mockResolvedValue([{ localPort: 8080 }]);
+  const unsubscribe = vi.fn();
+  const onPortForwards = vi.fn(() => unsubscribe);
+  vi.stubGlobal("window", { desktopBridge: { preview: { listPortForwards, onPortForwards } } });
+  const registry = AtomRegistry.make();
+  registry.mount(portForwardsAtom);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(AsyncResult.getOrElse(registry.get(portForwardsAtom), () => [])).toEqual([
+    { localPort: 8080 },
+  ]);
+  expect(onPortForwards).toHaveBeenCalledTimes(1);
+  registry.dispose();
 });
 
 describe("forward locality", () => {

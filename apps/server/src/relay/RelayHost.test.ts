@@ -4,8 +4,9 @@ import {
   generateNoiseKeyPair,
   type NoiseKeyPair,
   relaySafetyCode,
+  relayDeviceGrant,
 } from "@t3tools/shared/relayNoise";
-import { parseRelayPairingLink, toBase64Url } from "@t3tools/shared/relayTunnel";
+import { fromBase64Url, parseRelayPairingLink, toBase64Url } from "@t3tools/shared/relayTunnel";
 import { RelayTunnelClient } from "@t3tools/shared/relayTunnelClient";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -18,7 +19,13 @@ import * as ServerConfig from "../config.ts";
 import * as ManagedLimits from "../policy/managedLimits.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as RelayHost from "./RelayHost.ts";
-import { HOST_TOKEN, PHONE_TOKEN, random, startRelay } from "./RelayHost.testkit.ts";
+import {
+  HOST_TOKEN,
+  PHONE_TOKEN,
+  random,
+  startRelay,
+  startRelayWithGrant,
+} from "./RelayHost.testkit.ts";
 
 function memorySecretStore() {
   const secrets = new Map<string, Uint8Array>();
@@ -93,6 +100,8 @@ const connect = (
   hostKey: string,
   clientKeyPair: NoiseKeyPair,
   extra: {
+    accountGrant?: boolean;
+    accountPairing?: boolean;
     pairingSecret?: string;
     peerLink?: { access: string };
     onPending?: () => void;
@@ -188,6 +197,50 @@ const askedUser = (host: RelayHost.RelayHost["Service"]) => {
 };
 
 describe("RelayHost", () => {
+  it.live(
+    "issues a session for the exact laptop approved by the selected device and rejects a different key",
+    () =>
+      Effect.gen(function* () {
+        let proof: unknown = null;
+        const relay = yield* Effect.acquireDisposable(
+          Effect.promise(() => startRelayWithGrant(() => proof)),
+        );
+        const host = yield* RelayHost.RelayHost;
+        const issuer = generateNoiseKeyPair(random);
+        const laptop = generateNoiseKeyPair(random);
+        const status = yield* host.setCredential({
+          relayUrl: relay.url,
+          deviceId: "laptop",
+          token: HOST_TOKEN,
+        });
+        const hostKey = status.hostKey!;
+        const issuerKey = toBase64Url(issuer.publicKey);
+        yield* host.setTrust({ enabled: false, approvalDeviceKey: issuerKey });
+        proof = {
+          issuer: issuerKey,
+          key: toBase64Url(laptop.publicKey),
+          hostKey,
+          proof: toBase64Url(
+            relayDeviceGrant(
+              issuer,
+              fromBase64Url(hostKey),
+              fromBase64Url(hostKey),
+              laptop.publicKey,
+              "pixel",
+            ),
+          ),
+        };
+        const flags = { accountPairing: true, accountGrant: true };
+        expect(yield* connect(relay.url, hostKey, laptop, flags)).toEqual({
+          pairingToken: "CODE-1",
+        });
+        expect(yield* connect(relay.url, hostKey, generateNoiseKeyPair(random), flags)).toEqual({
+          failed: "rejected",
+        });
+        yield* host.setTrust({ enabled: false, approvalDeviceKey: null });
+        expect(yield* connect(relay.url, hostKey, laptop, flags)).toEqual({ failed: "rejected" });
+      }).pipe(Effect.provide(layer())),
+  );
   // Live: real sockets to a loopback relay.
   it.live("admits a new phone once per QR code and only after the user allows it", () =>
     Effect.gen(function* () {

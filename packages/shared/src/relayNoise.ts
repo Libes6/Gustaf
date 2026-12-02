@@ -351,3 +351,24 @@ export function bytesEqual(left: Uint8Array, right: Uint8Array): boolean {
   for (let index = 0; index < left.length; index += 1) difference |= left[index]! ^ right[index]!;
   return difference === 0;
 }
+
+/** A paired approver and host authenticate the new client's Noise key without sharing private keys. */
+export function relayDeviceGrant(
+  own: NoiseKeyPair,
+  peer: Uint8Array,
+  host: Uint8Array,
+  client: Uint8Array,
+  deviceId: string,
+): Uint8Array {
+  if (host.length !== 32 || client.length !== 32) throw new NoiseError("Invalid device key");
+  return hmac(
+    blake2s,
+    x25519.getSharedSecret(own.secretKey, peer),
+    concat(
+      new TextEncoder().encode("gustaf/relay/client-grant/v1\0"),
+      host,
+      client,
+      new TextEncoder().encode(deviceId),
+    ),
+  );
+}

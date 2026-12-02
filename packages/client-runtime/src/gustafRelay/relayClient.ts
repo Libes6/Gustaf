@@ -2,6 +2,7 @@ import {
   generateNoiseKeyPair,
   noiseKeyPairFromSecret,
   relaySafetyCode,
+  relayDeviceGrant,
 } from "@t3tools/shared/relayNoise";
 import { fromBase64Url, parseRelayPairingLink, toBase64Url } from "@t3tools/shared/relayTunnel";
 import {
@@ -44,18 +45,26 @@ interface RelayHostRecord {
   readonly relayUrl: string;
   readonly hostKey: string;
   readonly hostName: string;
+  readonly accountGrant?: boolean;
 }
 
 export const isRelayPairingLink = (value: string) => parseRelayPairingLink(value) !== null;
 
 export function makeGustafRelayClient(platform: GustafRelayPlatform) {
-  const keyPair = async () => {
+  const readOrCreateKeyPair = async () => {
     const stored = await platform.getItem(RELAY_CLIENT_KEY_STORAGE);
     if (stored) return noiseKeyPairFromSecret(fromBase64Url(stored));
     const created = generateNoiseKeyPair((await platform.native()).randomBytes);
     await platform.setItem(RELAY_CLIENT_KEY_STORAGE, toBase64Url(created.secretKey));
     return created;
   };
+
+  // Parallel connections on first sign-in must all present the same device key.
+  let pendingKey: ReturnType<typeof readOrCreateKeyPair> | undefined;
+  const keyPair = () =>
+    (pendingKey ??= readOrCreateKeyPair().finally(() => {
+      pendingKey = undefined;
+    }));
 
   const loadHosts = async (): Promise<Record<string, RelayHostRecord>> => {
     const raw = await platform.getItem(RELAY_HOSTS_STORAGE);
@@ -67,14 +76,20 @@ export function makeGustafRelayClient(platform: GustafRelayPlatform) {
     }
   };
 
-  const saveHost = async (host: RelayHostRecord & { readonly hostDeviceId: string }) => {
-    const hosts = await loadHosts();
-    hosts[host.hostDeviceId.toLowerCase()] = {
-      relayUrl: host.relayUrl,
-      hostKey: host.hostKey,
-      hostName: host.hostName,
-    };
-    await platform.setItem(RELAY_HOSTS_STORAGE, JSON.stringify(hosts));
+  let hostWrite = Promise.resolve();
+  const saveHost = (host: RelayHostRecord & { readonly hostDeviceId: string }) => {
+    const saved = hostWrite.then(async () => {
+      const hosts = await loadHosts();
+      hosts[host.hostDeviceId.toLowerCase()] = {
+        relayUrl: host.relayUrl,
+        hostKey: host.hostKey,
+        hostName: host.hostName,
+        ...(host.accountGrant ? { accountGrant: true } : {}),
+      };
+      await platform.setItem(RELAY_HOSTS_STORAGE, JSON.stringify(hosts));
+    });
+    hostWrite = saved.catch(() => {});
+    return saved;
   };
 
   const optionsFor = async (hostDeviceId: string): Promise<RelayTunnelClientOptions> => {
@@ -95,6 +110,7 @@ export function makeGustafRelayClient(platform: GustafRelayPlatform) {
       deviceToken,
       hostDeviceId,
       hostKey: host.hostKey,
+      accountGrant: host.accountGrant === true,
       clientKeyPair,
       ...native,
       ...(platform.createSocket ? { createSocket: platform.createSocket } : {}),
@@ -104,8 +120,62 @@ export function makeGustafRelayClient(platform: GustafRelayPlatform) {
   /** Every request and socket to a `*.relay.gustaf.invalid` environment goes through here. */
   const tunnels = new RelayTunnelPool(optionsFor);
 
+  async function accountRequest(path: string, body?: unknown) {
+    const [origin, token] = await Promise.all([platform.relayUrl(), platform.deviceToken()]);
+    const response = await fetch(new URL(path, origin), {
+      method: body === undefined ? "GET" : "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(10000),
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    if (!response.ok) throw new Error(`Device approval failed (HTTP ${response.status})`);
+    return response;
+  }
+
   return {
     tunnels,
+
+    async claimFirstDevice() {
+      await accountRequest("/v1/devices/self/claim", {});
+    },
+    async ownKey() {
+      return toBase64Url((await keyPair()).publicKey);
+    },
+    async rememberLocalHost(hostDeviceId: string, hostKey: string) {
+      await saveHost({
+        hostDeviceId,
+        hostKey,
+        relayUrl: await platform.relayUrl(),
+        hostName: (await platform.native()).name,
+      });
+    },
+    async trustStatus(): Promise<RelayTrustStatus> {
+      const status: RelayTrustStatus = await (await accountRequest("/v1/devices/trust")).json();
+      const key = toBase64Url((await keyPair()).publicKey);
+      if (status.devices.find((device) => device.id === status.self)?.key === key) return status;
+      await accountRequest("/v1/devices/self/key", { key });
+      return (await accountRequest("/v1/devices/trust")).json();
+    },
+
+    async approveDevice(id: string, key: string) {
+      const pair = await keyPair();
+      const issuer = toBase64Url(pair.publicKey);
+      const grants: RelayTrustStatus["grants"] = {};
+      const origin = await platform.relayUrl();
+      for (const [hostId, host] of Object.entries(await loadHosts())) {
+        if (host.relayUrl !== origin) continue;
+        const hostKey = fromBase64Url(host.hostKey);
+        grants[hostId] = {
+          hostKey: host.hostKey,
+          issuer,
+          proof: toBase64Url(relayDeviceGrant(pair, hostKey, hostKey, fromBase64Url(key), id)),
+        };
+      }
+      if (!Object.keys(grants).length)
+        throw new Error("Pair this device with a host before approving a laptop.");
+      await accountRequest(`/v1/devices/${encodeURIComponent(id)}/approve`, { key, grants });
+    },
 
     /**
      * Relay pairing link → the computer's approval → an ordinary pairing link at the computer's
@@ -173,6 +243,7 @@ export function makeGustafRelayClient(platform: GustafRelayPlatform) {
       computer: { readonly deviceId: string; readonly name: string },
       onPending: (safetyCode: string) => void,
       signal?: AbortSignal,
+      pinnedHostKey?: string,
     ): Promise<string> {
       const [deviceToken, relayUrl, clientKeyPair, native] = await Promise.all([
         platform.deviceToken(),
@@ -184,7 +255,8 @@ export function makeGustafRelayClient(platform: GustafRelayPlatform) {
         relayUrl,
         deviceToken,
         hostDeviceId: computer.deviceId,
-        hostKey: null,
+        hostKey: pinnedHostKey ?? null,
+        accountGrant: pinnedHostKey !== undefined,
         clientKeyPair,
         ...native,
         ...(platform.createSocket ? { createSocket: platform.createSocket } : {}),
@@ -207,6 +279,7 @@ export function makeGustafRelayClient(platform: GustafRelayPlatform) {
         hostDeviceId: computer.deviceId,
         hostKey,
         hostName: computer.name,
+        accountGrant: pinnedHostKey !== undefined,
       });
       tunnels.forget(computer.deviceId.toLowerCase());
       return `${relayVirtualBaseUrl(computer.deviceId)}/pair#token=${encodeURIComponent(token)}`;
@@ -222,3 +295,10 @@ export function makeGustafRelayClient(platform: GustafRelayPlatform) {
 }
 
 export type GustafRelayClient = ReturnType<typeof makeGustafRelayClient>;
+
+export interface RelayTrustStatus {
+  self: string;
+  canClaim: boolean;
+  devices: { id: string; name: string; key: string | null; approvedAt: string | null }[];
+  grants: Record<string, { hostKey: string; issuer: string; proof: string }>;
+}

@@ -23,6 +23,11 @@ vi.mock(import("~/connection/onboarding"), async () => ({
   connectPairing: mocks.connectPairing as never,
 }));
 
+vi.mock(
+  import("../../state/environments"),
+  async () => ({ useEnvironments: () => ({ isReady: true, environments: [] }) }) as never,
+);
+
 import { RelayPairingPanel } from "./RelayPairingPanel";
 
 const laptop = { deviceId: "laptop", name: "Laptop", online: true };
@@ -120,4 +125,33 @@ describe("RelayPairingPanel", () => {
       .toBeInTheDocument();
     await expect.element(screen.getByPlaceholder("gustaf://relay-pair?…")).toBeInTheDocument();
   });
+});
+
+it("registers two online hosts after account approval without opening either host's pairing dialog", async () => {
+  const hosts = ["mac", "pc"];
+  const grants = Object.fromEntries(hosts.map((id) => [id, { hostKey: "key:" + id }]));
+  Object.assign(mocks.relay, {
+    trustStatus: vi.fn().mockResolvedValue({
+      self: "laptop",
+      devices: [{ id: "laptop", approvedAt: "now" }],
+      grants,
+    }),
+  });
+  mocks.relay.computers.mockResolvedValue({
+    computers: hosts.map((id) => ({ deviceId: id, name: id, online: true })),
+  });
+  mocks.relay.pairWithComputer.mockImplementation(
+    async (computer: { deviceId: string }, _pending: unknown, _signal: unknown, key: string) => {
+      expect(key).toBe("key:" + computer.deviceId);
+      return "https://" + computer.deviceId + ".relay.gustaf.invalid/pair#token=approved";
+    },
+  );
+  mocks.connectPairing.mockClear();
+  const { AccountDevicesCoordinator } = await import("../desktop/AccountDevicesCoordinator");
+  await using screen = await render(<AccountDevicesCoordinator />);
+  await vi.waitFor(() => expect(mocks.connectPairing).toHaveBeenCalledTimes(2));
+  expect(mocks.connectPairing.mock.calls.map((call) => call[0].pairingUrl)).toEqual(
+    hosts.map((id) => "https://" + id + ".relay.gustaf.invalid/pair#token=approved"),
+  );
+  await expect.element(screen.getByRole("button")).not.toBeInTheDocument();
 });
