@@ -442,7 +442,8 @@ const make = Effect.fn("RelayHost.make")(function* (
         if (!response.ok) return response.status === 403 || response.status === 401 ? false : null;
         const result = await response.json();
         if (credential !== active || approvalDeviceKey !== issuer) return false;
-        const chain = result.chain ?? [{ ...result, deviceId }];
+        if (typeof result !== "object" || result === null) return false;
+        const chain = "chain" in result ? result.chain : [{ ...result, deviceId }];
         if (!Array.isArray(chain) || chain.length > 32) return false;
         let expectedId = deviceId,
           expectedKey = key;
