@@ -2023,6 +2023,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         "usageLimitSources.*.managementKey",
         "textGenerators.*.apiKey",
         "mcpServers.*.transport.env.*",
+        "mcpServers.*.transport.oauth.clientSecret",
         "mcpServers.*.transport.headers.*",
       ]);
     }),

@@ -1,5 +1,7 @@
 import {
+  isSecretReference,
   McpServerAuthError,
+  type McpOAuthClient,
   type McpServerConfig,
   type McpServerId,
   type McpServerSignInCallbackInput,
@@ -28,6 +30,7 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
+import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { base64UrlEncode, loopbackBindAddress } from "../auth/utils.ts";
 import * as ServerConfig from "../config.ts";
@@ -235,6 +238,7 @@ interface PendingSignIn {
 const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const secretStore = yield* ServerSecretStore.ServerSecretStore;
+  const secrets = yield* SecretResolver.SecretResolver;
   const fileSystem = yield* FileSystem.FileSystem;
   const config = yield* ServerConfig.ServerConfig;
   const httpClient = yield* HttpClient.HttpClient;
@@ -430,7 +434,30 @@ const make = Effect.gen(function* () {
     if (server.transport.type !== "http") {
       return yield* authError(`MCP server "${id}" is not an http server.`);
     }
-    return server.transport.url;
+    return { url: server.transport.url, oauth: server.transport.oauth };
+  });
+
+  /** The client the user registered by hand, with its secret read from wherever it is kept. */
+  const registeredClient = Effect.fnUntraced(function* (oauth: McpOAuthClient) {
+    const secret = oauth.clientSecret;
+    const literal =
+      secret === undefined
+        ? undefined
+        : isSecretReference(secret)
+          ? (yield* secrets
+              .read([secret])
+              .pipe(
+                Effect.mapError(() => authError("The OAuth client secret could not be read.")),
+              ))[0]?.trim()
+          : secret;
+    if (secret !== undefined && !literal) {
+      return yield* authError("The OAuth client secret is empty.");
+    }
+    return {
+      clientId: oauth.clientId,
+      ...(literal ? { clientSecret: literal } : {}),
+      clientAuth: literal ? ("client_secret_post" as const) : ("none" as const),
+    };
   });
 
   // Always this machine, even when the server listens on a LAN or tailnet address: the code comes
@@ -577,15 +604,20 @@ const make = Effect.gen(function* () {
     id,
   }) {
     const revision = revisions.get(id) ?? 0;
-    const serverUrl = yield* httpServer(id);
+    const { url: serverUrl, oauth } = yield* httpServer(id);
     const { metadata, resource, scope } = yield* discover(serverUrl);
-    if (metadata.registration_endpoint === undefined) {
-      return yield* authError(
-        "The authorization server does not let Gustaf register itself, so it cannot sign in.",
-      );
-    }
     const redirect = redirectUri();
-    const registered = yield* register(metadata.registration_endpoint, redirect);
+    let registered;
+    if (oauth !== undefined) {
+      registered = yield* registeredClient(oauth);
+    } else {
+      if (metadata.registration_endpoint === undefined) {
+        return yield* authError(
+          "The authorization server does not let Gustaf register itself, so it cannot sign in.",
+        );
+      }
+      registered = yield* register(metadata.registration_endpoint, redirect);
+    }
     const verifier = yield* randomToken;
     const state = yield* randomToken;
     const challenge = yield* digester
