@@ -1,8 +1,10 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off - Rules name each thread by a synchronous hash.
+import * as NodeCrypto from "node:crypto";
 import * as NodeURL from "node:url";
 import { toolOutputImages } from "@t3tools/shared/toolOutput";
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as PlatformNodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, it } from "@effect/vitest";
+import { assert, describe, it } from "@effect/vitest";
 import {
   ChatAttachmentId,
   ChatFileAttachment,
@@ -42,6 +44,7 @@ import { TestClock } from "effect/testing";
 
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import type { McpUserServer } from "@t3tools/provider-core/server/mcpSession";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import { htmlRenderFromToolItem, sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -94,10 +97,20 @@ const event = (
 });
 const durable = { durable: { aggregateID: SESSION, seq: 1, version: 1 } };
 
-const mcpRules = [
+const t3McpRules = [
   { action: "t3-code-*", resource: "*", effect: "deny" },
   { action: "t3-code-thread_opencode2-adapter_*", resource: "*", effect: "allow" },
 ];
+// Each thread's user servers are named u-<hash of the thread id>-…, hidden from every other thread.
+const userMcpRules = (thread: string, effect: "allow" | "ask" = "allow") => [
+  { action: "u-*", resource: "*", effect: "deny" },
+  {
+    action: `u-${NodeCrypto.createHash("sha256").update(thread).digest("hex").slice(0, 8)}-*`,
+    resource: "*",
+    effect,
+  },
+];
+const mcpRules = [...t3McpRules, ...userMcpRules("thread:opencode2-adapter")];
 const t3Rules = [{ action: "*", resource: "*", effect: "allow" }, ...mcpRules];
 const TITLE = "Prime check";
 const sessionInfo = (overrides: Record<string, unknown> = {}) => ({
@@ -175,7 +188,8 @@ const withInstructions = (
         "rpc.call",
       ].includes(String(entry.frame.type)),
   );
-  const after = entries.findIndex(
+  // The instructions follow the last server the first turn adds.
+  const after = entries.findLastIndex(
     (entry, index) =>
       index < first &&
       entry.type === "emit_inbound" &&
@@ -291,7 +305,8 @@ const supervisedRules = [
   { action: "edit", resource: "*", effect: "ask" },
   { action: "external_directory", resource: "*", effect: "ask" },
   ...buildPaths,
-  ...mcpRules,
+  ...t3McpRules,
+  ...userMcpRules("thread:opencode2-adapter", "ask"),
 ];
 
 const shellAsk = {
@@ -1596,7 +1611,11 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         reply("session.update", null),
         out("session.update", {
           sessionID: CHILD,
-          permissions: [...supervisedRules.slice(0, 3), ...mcpRules],
+          permissions: [
+            ...supervisedRules.slice(0, 3),
+            ...t3McpRules,
+            ...userMcpRules("thread:opencode2-adapter", "ask"),
+          ],
         }),
         reply("session.update", null),
         out("session.prompt", { sessionID: SESSION, text: "<any>" }),
@@ -5826,6 +5845,188 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
     }),
   );
 
+  describe("user MCP servers", () => {
+    const filesServer: McpUserServer = {
+      type: "stdio",
+      id: "files",
+      command: "node",
+      args: ["server.js"],
+      env: { SERVER_TOKEN: "stdio-secret" },
+      cwd: WORK,
+    };
+    const docsServer: McpUserServer = {
+      type: "http",
+      id: "docs",
+      url: "https://mcp.example.test/mcp",
+      headers: { Authorization: "Bearer http-secret" },
+    };
+    const userServerName = (id: string) => {
+      const hash = (value: string) =>
+        NodeCrypto.createHash("sha256").update(value).digest("hex").slice(0, 8);
+      return `u-${hash(threadId)}-${hash(id)}-${id.slice(0, 4)}`;
+    };
+    const t3Name = "t3-code-thread_opencode2-adapter";
+    const addT3 = [
+      out("mcp.add", {
+        server: t3Name,
+        "location[directory]": WORK,
+        config: {
+          type: "remote",
+          url: "http://127.0.0.1:3773/mcp",
+          headers: { Authorization: "Bearer thread-credential" },
+          oauth: false,
+        },
+      }),
+      reply("mcp.add", null),
+    ];
+    const addFiles = [
+      out("mcp.add", {
+        server: userServerName("files"),
+        "location[directory]": WORK,
+        config: {
+          type: "local",
+          command: ["node", "server.js"],
+          environment: { SERVER_TOKEN: "stdio-secret" },
+          cwd: WORK,
+        },
+      }),
+      reply("mcp.add", null),
+    ];
+    const addDocs = [
+      out("mcp.add", {
+        server: userServerName("docs"),
+        "location[directory]": WORK,
+        config: {
+          type: "remote",
+          url: "https://mcp.example.test/mcp",
+          headers: { Authorization: "Bearer http-secret" },
+          oauth: false,
+        },
+      }),
+      reply("mcp.add", null),
+    ];
+    const remove = (server: string, failure?: string) => [
+      out("mcp.remove", { server, "location[directory]": WORK }),
+      reply(
+        "mcp.remove",
+        failure === undefined ? null : { status: 500, body: { message: failure } },
+      ),
+    ];
+    const turn = [
+      out("session.prompt", { sessionID: SESSION, text: "<any>" }),
+      promptAccepted,
+      event("session.execution.succeeded", { sessionID: SESSION }),
+    ];
+    const setServers = Effect.fnUntraced(function* (userServers: ReadonlyArray<McpUserServer>) {
+      const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+      yield* mcpSessions.set({
+        environmentId: EnvironmentId.make("environment:opencode2-adapter"),
+        threadId,
+        providerSessionId: "mcp:opencode2-adapter",
+        providerInstanceId: instanceId,
+        endpoint: "http://127.0.0.1:3773/mcp",
+        authorizationHeader: "Bearer thread-credential",
+        browserToolsAvailable: false,
+        ...(userServers.length === 0 ? {} : { userServers }),
+      });
+      return mcpSessions;
+    });
+    const runTurn = (
+      runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime,
+      thread: OrchestrationV2ProviderThread,
+    ) =>
+      Effect.gen(function* () {
+        const terminal = yield* terminalOf(runtime).pipe(Effect.forkScoped);
+        const started = yield* runtime.startTurn(turnInput(thread)).pipe(Effect.forkScoped);
+        // OpenCode before 2.2.6 loads a newly added server's tools after a debounce.
+        yield* TestClock.adjust("250 millis");
+        yield* Fiber.join(started);
+        assert.equal((yield* Fiber.join(terminal))?.status, "completed");
+      });
+
+    it.effect("adds a thread's user servers beside T3's and removes one the thread turns off", () =>
+      Effect.gen(function* () {
+        const mcpSessions = yield* setServers([filesServer, docsServer]);
+        yield* Effect.addFinalizer(() => mcpSessions.clear(threadId));
+        const { runtime, thread } = yield* resumed([
+          ...addT3,
+          ...addFiles,
+          ...addDocs,
+          ...turn,
+          ...remove(userServerName("files")),
+          ...addT3,
+          ...addDocs,
+          ...turn,
+          // Stopping removes both at once.
+          out("mcp.remove", { server: t3Name, "location[directory]": WORK }),
+          out("mcp.remove", { server: userServerName("docs"), "location[directory]": WORK }),
+          reply("mcp.remove", null),
+          reply("mcp.remove", null),
+        ]);
+        yield* runTurn(runtime, thread);
+        yield* setServers([docsServer]);
+        yield* runTurn(runtime, thread);
+        yield* runtime.unloadThread!({ providerThread: thread });
+      }),
+    );
+
+    it.effect("retries a failed removal on the next turn so the server cannot linger", () =>
+      Effect.gen(function* () {
+        const mcpSessions = yield* setServers([filesServer]);
+        yield* Effect.addFinalizer(() => mcpSessions.clear(threadId));
+        const files = userServerName("files");
+        const { runtime, thread } = yield* resumed([
+          ...addT3,
+          ...addFiles,
+          ...turn,
+          ...remove(files, "MCP unavailable"),
+          ...addT3,
+          ...turn,
+          ...remove(files),
+          ...addT3,
+          ...turn,
+          ...remove(t3Name),
+        ]);
+        yield* runTurn(runtime, thread);
+        yield* setServers([]);
+        yield* runTurn(runtime, thread);
+        yield* runTurn(runtime, thread);
+        yield* runtime.unloadThread!({ providerThread: thread });
+      }),
+    );
+
+    it.effect("removes a server whose removal failed when the thread unloads", () =>
+      Effect.gen(function* () {
+        const mcpSessions = yield* setServers([filesServer]);
+        yield* Effect.addFinalizer(() => mcpSessions.clear(threadId));
+        const files = userServerName("files");
+        const { runtime, thread } = yield* resumed([
+          ...addT3,
+          ...addFiles,
+          ...turn,
+          ...remove(files, "MCP unavailable"),
+          ...addT3,
+          ...turn,
+          ...remove(t3Name),
+          ...remove(files),
+        ]);
+        yield* runTurn(runtime, thread);
+        yield* setServers([]);
+        yield* runTurn(runtime, thread);
+        yield* runtime.unloadThread!({ providerThread: thread });
+      }),
+    );
+
+    it.effect("keeps user servers away from an external OpenCode", () =>
+      Effect.gen(function* () {
+        const mcpSessions = yield* setServers([filesServer, docsServer]);
+        yield* Effect.addFinalizer(() => mcpSessions.clear(threadId));
+        const { runtime, thread } = yield* resumed([...turn], { external: true });
+        yield* runTurn(runtime, thread);
+      }),
+    );
+  });
+
   it.effect("registers a long thread id's MCP server under a name OpenCode accepts", () =>
     Effect.gen(function* () {
       const child = ThreadId.make(
@@ -5853,6 +6054,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
               { action: "*", resource: "*", effect: "allow" },
               { action: "t3-code-*", resource: "*", effect: "deny" },
               { action: `${server}_*`, resource: "*", effect: "allow" },
+              ...userMcpRules(child),
             ],
           }),
         ),
@@ -5907,7 +6109,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
       assert.deepEqual(yield* Effect.forEach(ids, t3McpServerName), names);
       assert.equal(names[0], "t3-code-63abb5df2b188bdd");
       assert.equal(yield* t3McpServerName(threadId), "t3-code-thread_opencode2-adapter");
-    }).pipe(Effect.provide(NodeCrypto.layer)),
+    }).pipe(Effect.provide(PlatformNodeCrypto.layer)),
   );
 
   it.effect.each([
@@ -7434,6 +7636,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
             { action: "*", resource: "*", effect: "allow" },
             { action: "t3-code-*", resource: "*", effect: "deny" },
             { action: "t3-code-thread_opencode2-adapter_fork_*", resource: "*", effect: "allow" },
+            ...userMcpRules("thread:opencode2-adapter:fork"),
           ],
         }),
         reply("session.update", null),
