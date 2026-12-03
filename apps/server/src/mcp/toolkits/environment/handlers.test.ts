@@ -3,9 +3,13 @@ import { expect, it } from "@effect/vitest";
 import {
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
+  McpServerId,
+  ProjectId,
   ProviderInstanceId,
   ThreadId,
   type OrchestrationV2ThreadShell,
+  type ServerSettings,
+  type ServerSettingsPatch,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -205,4 +209,131 @@ it.effect("returns client crashes once, apart from the server failures", () =>
       ),
     ),
   ),
+);
+
+const jam = McpServerId.make("jam");
+const files = McpServerId.make("files");
+const projectId = ProjectId.make("project:mcp");
+const withServers = (
+  overrides: ServerSettings["projectSettingsOverrides"] = {},
+): ServerSettings => ({
+  ...DEFAULT_SERVER_SETTINGS,
+  mcpServers: {
+    [jam]: {
+      enabled: false,
+      transport: {
+        type: "http",
+        url: "https://user:pw@mcp.jam.test/mcp?token=secret",
+        headers: { Authorization: "Bearer secret" },
+      },
+    },
+    [files]: {
+      name: "Files",
+      enabled: true,
+      transport: { type: "stdio", command: "files-mcp", args: [], env: {}, cwd: "thread" },
+    },
+  },
+  projectSettingsOverrides: overrides,
+});
+
+it("lists MCP servers with their project switch and never their credentials", () => {
+  const rows = EnvironmentHandlers.mcpServerRows(
+    withServers({ [projectId]: { mcpServers: { [jam]: { enabled: true } } } }),
+    projectId,
+  );
+  expect(rows).toEqual([
+    {
+      id: jam,
+      name: null,
+      transport: "http",
+      host: "mcp.jam.test",
+      enabled: false,
+      projectEnabled: true,
+      effective: true,
+    },
+    {
+      id: files,
+      name: "Files",
+      transport: "stdio",
+      host: null,
+      enabled: true,
+      projectEnabled: null,
+      effective: true,
+    },
+  ]);
+  expect(JSON.stringify(rows)).not.toContain("secret");
+});
+
+it.effect("switches a server for one project and keeps the project's other overrides", () =>
+  Effect.gen(function* () {
+    const patches = yield* Ref.make<ReadonlyArray<ServerSettingsPatch>>([]);
+    const current = withServers({
+      [projectId]: { mcpServers: { [files]: { enabled: false } } },
+    });
+    const layerDependencies = Layer.mergeAll(
+      ThreadCommandExecutor.layer,
+      Layer.succeed(McpInvocationContext.McpInvocationContext, {
+        environmentId,
+        requestNamespace: "provider:mcp-switch",
+        thread: {
+          threadId,
+          providerSessionId: "provider:mcp-switch",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+        },
+        client: undefined,
+        capabilities: new Set(["orchestration" as const]),
+        issuedAt: 0,
+      }),
+      Layer.mock(ThreadManagement.ThreadManagementService)({
+        getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
+      }),
+      Layer.mock(Environment.ServerEnvironment)({
+        getDescriptor: Effect.succeed({
+          environmentId,
+          label: "Test",
+          platform: { os: "linux", arch: "x64" },
+          serverVersion: "0.0.0",
+          capabilities: { repositoryIdentity: false },
+        }),
+      }),
+      Layer.mock(Settings.ServerSettingsService)({
+        getSettings: Effect.succeed(current),
+        updateSettings: (patch) =>
+          Ref.update(patches, (all) => [...all, patch]).pipe(
+            Effect.as({
+              ...current,
+              projectSettingsOverrides: {
+                [projectId]: patch.projectSettingsOverrides?.[projectId] ?? {},
+              },
+            } as ServerSettings),
+          ),
+      }),
+    );
+    yield* Effect.gen(function* () {
+      const toolkit = yield* EnvironmentToolkit;
+      const run = (input: { serverId: McpServerId; enabled: boolean | null }) =>
+        toolkit
+          .handle("t3_mcp_server_switch", { projectId, ...input })
+          .pipe(Stream.unwrap, Stream.runCollect);
+      const on = yield* run({ serverId: jam, enabled: true });
+      expect(on.at(-1)?.result).toMatchObject({ id: jam, projectEnabled: true, effective: true });
+      expect((yield* Ref.get(patches))[0]?.projectSettingsOverrides).toEqual({
+        [projectId]: { mcpServers: { [files]: { enabled: false }, [jam]: { enabled: true } } },
+      });
+      const inherit = yield* run({ serverId: files, enabled: null });
+      expect(inherit.at(-1)?.result).toMatchObject({ id: files, projectEnabled: null });
+      expect((yield* Ref.get(patches))[1]?.projectSettingsOverrides).toEqual({
+        [projectId]: { mcpServers: {} },
+      });
+      const unknown = yield* run({ serverId: McpServerId.make("nope"), enabled: true });
+      expect(unknown.at(-1)?.result).toMatchObject({ code: "invalid_request" });
+      expect(yield* Ref.get(patches)).toHaveLength(2);
+    }).pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(EnvironmentHandlers.layer).pipe(
+          Layer.provideMerge(layerDependencies),
+        ),
+      ),
+    );
+  }),
 );
