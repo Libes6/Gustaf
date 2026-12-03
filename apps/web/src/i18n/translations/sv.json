@@ -13704,5 +13704,8 @@
   "9aae8bcfbe55b6be": "Välj en mapp på trådens dator.",
   "5965b96c7e7ec5f9": "Flytta till projekt…",
   "00f3fb6ebdbe5726": "Trådens arbetsyta uppdaterades",
-  "b794acb11127fc84": "Målprojekt"
+  "b794acb11127fc84": "Målprojekt",
+  "f95c26bb70c25451": "OAuth-klient-ID",
+  "64d9e38d3996d3bd": "OAuth-klienthemlighet",
+  "e35b31643ec98166": "Endast för servrar som inte registrerar OAuth-klienter själva. Lämna tomt för automatisk registrering."
 }
