@@ -1,9 +1,9 @@
 {
   "claudeSystemAppendBytes": 6479,
   "codexAdditionalContextBytes": 7701,
-  "mcpToolListJsonBytes": 72259,
-  "mcpToolListJsonBytesNormalThread": 63365,
+  "mcpToolListJsonBytes": 73042,
+  "mcpToolListJsonBytesNormalThread": 64148,
   "mcpToolListJsonBytesDelegatedChild": 39068,
-  "mcpToolListJsonBytesNoBrowserOrDevices": 52563,
-  "mcpToolListJsonBytesNoForge": 58280
+  "mcpToolListJsonBytesNoBrowserOrDevices": 53346,
+  "mcpToolListJsonBytesNoForge": 59063
 }

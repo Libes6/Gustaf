@@ -144,6 +144,8 @@ const HIDDEN_FROM_CHILDREN = {
     "t3_environment_read",
     "t3_environment_preferences_update",
     "t3_environment_errors_read",
+    "t3_mcp_servers_read",
+    "t3_mcp_server_switch",
     "t3_environment_links",
     "t3_environment_link",
     "t3_environment_unlink",

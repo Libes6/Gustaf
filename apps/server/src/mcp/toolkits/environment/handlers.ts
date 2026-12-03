@@ -1,4 +1,9 @@
-import { OrchestratorMcpFailure, type ServerSettings } from "@t3tools/contracts";
+import {
+  type McpServerId,
+  OrchestratorMcpFailure,
+  type ProjectId,
+  type ServerSettings,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as ServerConfig from "../../../config.ts";
@@ -31,6 +36,24 @@ export function preferences(settings: ServerSettings) {
       truncated: characters.length > 4000,
     },
   };
+}
+export function mcpServerRows(settings: ServerSettings, projectId: ProjectId | undefined) {
+  return Object.entries(settings.mcpServers).map(([id, server]) => {
+    const projectEnabled =
+      projectId === undefined
+        ? null
+        : (settings.projectSettingsOverrides[projectId]?.mcpServers?.[id as McpServerId]?.enabled ??
+          null);
+    return {
+      id: id as McpServerId,
+      name: server.name ?? null,
+      transport: server.transport.type,
+      host: server.transport.type === "http" ? new URL(server.transport.url).host : null,
+      enabled: server.enabled,
+      projectEnabled,
+      effective: projectEnabled ?? server.enabled,
+    };
+  });
 }
 const ERROR_LIMIT = 10;
 const truncate = (text: string, max: number) =>
@@ -97,6 +120,48 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
             lastSeenAt: DateTime.formatIso(failure.lastSeenAt),
           })),
       };
+    }),
+  ),
+  t3_mcp_servers_read: McpToolAccess.reads(({ projectId }) =>
+    Effect.gen(function* () {
+      const { settings } = yield* access;
+      const current = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
+      return { servers: mcpServerRows(current, projectId) };
+    }),
+  ),
+  t3_mcp_server_switch: McpToolAccess.writesEnvironment(({ projectId, serverId, enabled }, check) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+      const update = Effect.gen(function* () {
+        yield* check;
+        const { settings } = yield* access;
+        const current = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
+        if (current.mcpServers[serverId] === undefined) {
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: `MCP server "${serverId}" is not configured. Ask the user to add it in Settings.`,
+          });
+        }
+        const existing = current.projectSettingsOverrides[projectId];
+        const { [serverId]: _previous, ...others } = existing?.mcpServers ?? {};
+        const updated = yield* settings
+          .updateSettings({
+            projectSettingsOverrides: {
+              [projectId]: {
+                ...existing,
+                mcpServers: enabled === null ? others : { ...others, [serverId]: { enabled } },
+              },
+            },
+          })
+          .pipe(Effect.mapError(unavailable));
+        const row = mcpServerRows(updated, projectId).find((server) => server.id === serverId);
+        if (row === undefined) return yield* unavailable();
+        return row;
+      });
+      return yield* scope.thread === undefined
+        ? update
+        : executor.withLock(scope.thread.threadId, update);
     }),
   ),
   t3_environment_preferences_update: McpToolAccess.writesEnvironment((patch, check) =>
