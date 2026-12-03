@@ -43,6 +43,9 @@ const RETAINED_EVENT_HISTORY = Duration.days(1);
 // Small pages bound work on the reader worker and synchronous fallback.
 const PAGE_SIZE = 50;
 const REFERENCE_SCAN_WINDOW = 1000;
+// Only the v2 migration made legacy receipts, so every later receipt has a higher rowid. This
+// holds the newest legacy thread receipt a pass left, and later passes read no further.
+const LEGACY_RECEIPTS_THROUGH = "legacy-receipts-through";
 
 type MetadataRow = {
   readonly projection_name: string;
@@ -191,6 +194,7 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
     ) {
       let deletedEventCount = 0;
       let deletedReceiptCount = 0;
+      let legacyReceiptsThrough = 0;
       for (let cursor = 0; ;) {
         const rows = yield* sql<{ readonly sequence: number; readonly imported: number }>`
           SELECT
@@ -223,11 +227,13 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
         const rows = yield* sql<{
           readonly row_id: number;
           readonly command_id: string;
+          readonly legacy: number;
           readonly imported: number;
         }>`
           SELECT
             receipt.rowid AS row_id,
             receipt.command_id,
+            receipt.command_type = 'legacy' AND receipt.aggregate_kind = 'thread' AS legacy,
             receipt.command_type = 'legacy' AND receipt.aggregate_kind = 'thread' AND EXISTS (
               SELECT 1 FROM orchestration_v2_legacy_imports AS legacy_import
               WHERE legacy_import.thread_id = receipt.aggregate_id
@@ -239,6 +245,9 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
           LIMIT ${PAGE_SIZE}
         `.pipe(NodeSqliteClient.readOnly);
         const obsolete = rows.filter((row) => row.imported === 1).map((row) => row.command_id);
+        for (const row of rows) {
+          if (row.legacy === 1 && row.imported === 0) legacyReceiptsThrough = row.row_id;
+        }
         yield* Effect.yieldNow;
         if (obsolete.length > 0) {
           yield* sql`DELETE FROM orchestration_command_receipts WHERE command_id IN ${sql.in(obsolete)}`;
@@ -249,7 +258,7 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
         if (rows.length < PAGE_SIZE) break;
         cursor = rows.at(-1)?.row_id ?? cursor;
       }
-      return { deletedEventCount, deletedReceiptCount };
+      return { deletedEventCount, deletedReceiptCount, legacyReceiptsThrough };
     });
 
     // A pass prunes through the mark the previous pass left once that mark is a day old, so
@@ -261,7 +270,8 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
           SELECT projection_name, last_sequence, updated_at
           FROM orchestration_v2_projection_metadata
           WHERE projection_name IN (
-            'thread-projections', ${EVENT_LOG_PRUNE_MARK}, ${EVENT_LOG_PRUNED_THROUGH}
+            'thread-projections', ${EVENT_LOG_PRUNE_MARK}, ${EVENT_LOG_PRUNED_THROUGH},
+            ${LEGACY_RECEIPTS_THROUGH}
           )
         `.pipe(NodeSqliteClient.readOnly);
         const read = (name: string) => metadata.find((row) => row.projection_name === name);
@@ -291,12 +301,17 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
         }
         if (mark === undefined || markIsDue) yield* writeMetadata(EVENT_LOG_PRUNE_MARK, head, now);
 
+        const receiptRowId = bounds[0]?.receipt_row_id ?? 0;
+        const legacyReceiptsThrough = read(LEGACY_RECEIPTS_THROUGH)?.last_sequence;
         const legacy = yield* pruneImportedLegacyHistory(
           head,
-          bounds[0]?.receipt_row_id ?? 0,
+          Math.min(receiptRowId, legacyReceiptsThrough ?? receiptRowId),
           betweenPages,
         );
         deletedEventCount += legacy.deletedEventCount;
+        if (legacy.legacyReceiptsThrough !== legacyReceiptsThrough) {
+          yield* writeMetadata(LEGACY_RECEIPTS_THROUGH, legacy.legacyReceiptsThrough, now);
+        }
 
         const freelistRows = yield* sql<{ readonly freelist_count: number }>`PRAGMA freelist_count`;
         const pageSizeRows = yield* sql<{ readonly page_size: number }>`PRAGMA page_size`;
