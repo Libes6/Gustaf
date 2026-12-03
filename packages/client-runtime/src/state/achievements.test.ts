@@ -30,7 +30,7 @@ describe("mergeAchievements", () => {
     expect(merged.filter((state) => state.tier > 0)).toMatchObject([
       { definition: { id: "token_burn" }, tier: 2 },
     ]);
-    expect(merged).toHaveLength(20);
+    expect(merged).toHaveLength(22);
   });
 });
 

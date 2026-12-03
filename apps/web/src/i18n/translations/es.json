@@ -13695,5 +13695,9 @@
   "b794acb11127fc84": "Proyecto de destino",
   "f95c26bb70c25451": "ID de cliente OAuth",
   "64d9e38d3996d3bd": "Secreto de cliente OAuth",
-  "e35b31643ec98166": "Solo para servidores que no registran clientes OAuth por sí mismos. Déjalo vacío para registrar automáticamente."
+  "e35b31643ec98166": "Solo para servidores que no registran clientes OAuth por sí mismos. Déjalo vacío para registrar automáticamente.",
+  "25e885e2cab99a48": "Plugged In",
+  "b7e7a81a33639e12": "Connect an MCP server and give your agents its tools.",
+  "b1ae4268d14f4e69": "Diet Plan",
+  "1d707b64e687d474": "Switch off an MCP server for a single thread to keep its context lean."
 }

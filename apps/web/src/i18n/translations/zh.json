@@ -13719,5 +13719,9 @@
   "b794acb11127fc84": "目标项目",
   "f95c26bb70c25451": "OAuth 客户端 ID",
   "64d9e38d3996d3bd": "OAuth 客户端密钥",
-  "e35b31643ec98166": "仅适用于不会自行注册 OAuth 客户端的服务器。留空则自动注册。"
+  "e35b31643ec98166": "仅适用于不会自行注册 OAuth 客户端的服务器。留空则自动注册。",
+  "25e885e2cab99a48": "Plugged In",
+  "b7e7a81a33639e12": "Connect an MCP server and give your agents its tools.",
+  "b1ae4268d14f4e69": "Diet Plan",
+  "1d707b64e687d474": "Switch off an MCP server for a single thread to keep its context lean."
 }
