@@ -805,6 +805,18 @@ export function IssuesPage() {
               selectSurfaceInUrl(surface);
             }}
             onCloseSurface={closeSurface}
+            onCloseSelectedSurfaces={(surfaces) => {
+              useRightPanelStore.getState().closeSurfaces(
+                rightPanelRef,
+                surfaces.map((surface) => surface.id),
+              );
+              selectSurfaceInUrl(
+                selectActiveRightPanelSurface(
+                  useRightPanelStore.getState().byThreadKey,
+                  rightPanelRef,
+                ),
+              );
+            }}
             onCloseOtherSurfaces={(surface) => {
               useRightPanelStore.getState().closeOtherSurfaces(rightPanelRef, surface.id);
               selectSurfaceInUrl(surface);
@@ -824,6 +836,9 @@ export function IssuesPage() {
             }}
             onMoveSurface={(surfaceId, toIndex) =>
               useRightPanelStore.getState().moveSurface(rightPanelRef, surfaceId, toIndex)
+            }
+            onMoveSurfaces={(surfaceIds, targetId) =>
+              useRightPanelStore.getState().moveSurfaces(rightPanelRef, surfaceIds, targetId)
             }
             onCopyFilePath={() => undefined}
             onAddBrowser={() => undefined}

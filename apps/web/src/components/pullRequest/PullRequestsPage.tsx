@@ -1604,6 +1604,18 @@ export function PullRequestsPage() {
             onCloseSurface={(surface) => {
               if (surface.kind === "pull-request") closeSurface(surface);
             }}
+            onCloseSelectedSurfaces={(surfaces) => {
+              if (rightPanelRef === null) return;
+              useRightPanelStore.getState().closeSurfaces(
+                rightPanelRef,
+                surfaces.map((surface) => surface.id),
+              );
+              const next = selectActiveRightPanelSurface(
+                useRightPanelStore.getState().byThreadKey,
+                rightPanelRef,
+              );
+              selectSurfaceInUrl(next?.kind === "pull-request" ? next : null);
+            }}
             onCloseOtherSurfaces={(surface) => {
               if (surface.kind === "pull-request") closeOtherSurfaces(surface);
             }}
@@ -1614,6 +1626,10 @@ export function PullRequestsPage() {
             onMoveSurface={(surfaceId, toIndex) => {
               if (rightPanelRef !== null)
                 useRightPanelStore.getState().moveSurface(rightPanelRef, surfaceId, toIndex);
+            }}
+            onMoveSurfaces={(surfaceIds, targetId) => {
+              if (rightPanelRef !== null)
+                useRightPanelStore.getState().moveSurfaces(rightPanelRef, surfaceIds, targetId);
             }}
             onCopyFilePath={() => undefined}
             onAddBrowser={() => undefined}

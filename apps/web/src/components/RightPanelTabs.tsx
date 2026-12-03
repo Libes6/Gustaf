@@ -61,8 +61,10 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactElement,
   type ReactNode,
+  type Ref,
   useEffect,
   useEffectEvent,
+  useImperativeHandle,
   useRef,
   useState,
 } from "react";
@@ -77,6 +79,11 @@ import { issueEnvironment } from "~/state/issues";
 import { resolveShortcutCommand, type ShortcutMatchContext } from "~/keybindings";
 import { readLocalApi } from "~/localApi";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import {
+  EMPTY_TAB_SELECTION,
+  pruneTabSelection,
+  selectTab,
+} from "~/components/rightPanelTabSelection";
 import { Button } from "~/components/ui/button";
 import { AndroidIcon, AppleIcon } from "~/components/Icons";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
@@ -117,7 +124,13 @@ import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
 import { surfaceShortcutKey } from "~/lib/surfaceShortcutKey";
 
+export interface RightPanelTabsHandle {
+  /** Closes the selected group; false when fewer than two tabs are selected. */
+  closeSelectedTabs: () => boolean;
+}
+
 export interface RightPanelTabsProps {
+  ref?: Ref<RightPanelTabsHandle>;
   mode: PreviewPanelMode;
   maximized?: boolean;
   open?: boolean;
@@ -143,10 +156,12 @@ export interface RightPanelTabsProps {
   onOpenInMainView?: (
     surface: Extract<RightPanelSurface, { kind: "thread" | "linked-thread" }>,
   ) => void;
+  onCloseSelectedSurfaces?: (surfaces: readonly RightPanelSurface[]) => void;
   onCloseOtherSurfaces: (surface: RightPanelSurface) => void;
   onCloseSurfacesToRight: (surface: RightPanelSurface) => void;
   onCloseAllSurfaces: () => void;
   onMoveSurface?: (surfaceId: string, toIndex: number) => void;
+  onMoveSurfaces?: (surfaceIds: readonly string[], targetId: string) => void;
   onCopyFilePath: (relativePath: string) => void;
   onDuplicateBrowser?: (surface: RightPanelSurface) => void;
   onAddBrowser: () => void;
@@ -902,14 +917,23 @@ function PullRequestSurfaceIcon({
 
 function SortableTabList(props: {
   surfaces: readonly RightPanelSurface[];
+  selectedIds: ReadonlySet<string>;
   onMove: ((surfaceId: string, toIndex: number) => void) | undefined;
+  onMoveGroup: ((surfaceIds: readonly string[], targetId: string) => void) | undefined;
   children: ReactNode;
 }) {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const surfaceIds = props.surfaces.map((surface) => surface.id);
-  const { onMove, surfaces } = props;
+  const { onMove, onMoveGroup, selectedIds, surfaces } = props;
   const handleDragEnd = ({ active, over }: DragEndEvent) => {
     if (!over || active.id === over.id) return;
+    if (selectedIds.size > 1 && selectedIds.has(String(active.id)) && onMoveGroup) {
+      onMoveGroup(
+        surfaces.filter((surface) => selectedIds.has(surface.id)).map((surface) => surface.id),
+        String(over.id),
+      );
+      return;
+    }
     const toIndex = surfaces.findIndex((surface) => surface.id === over.id);
     if (toIndex >= 0) onMove?.(String(active.id), toIndex);
   };
@@ -928,7 +952,7 @@ function SortableTabList(props: {
 }
 
 interface RightPanelTabHandlers {
-  onActivate: (surface: RightPanelSurface) => void;
+  onSelect: (event: ReactMouseEvent, surface: RightPanelSurface) => void;
   onClose: (surface: RightPanelSurface) => void;
   onAuxClick: (event: ReactMouseEvent, surface: RightPanelSurface) => void;
   onContextMenu: (event: ReactMouseEvent, surface: RightPanelSurface) => void;
@@ -948,6 +972,7 @@ function RightPanelTab(
     surface: RightPanelSurface;
     dragDisabled: boolean;
     active: boolean;
+    selected: boolean;
     pending: boolean;
     title: string;
     audio: TabAudioState;
@@ -968,7 +993,7 @@ function RightPanelTab(
     surface,
     audio,
     audioRuntimeTabId,
-    onActivate,
+    onSelect,
     onClose,
     onAuxClick,
     onContextMenu,
@@ -1077,7 +1102,7 @@ function RightPanelTab(
                         state: messages(SIDE_CHAT_STATE_LABELS[sideChatState]),
                       })
                 }
-                onClick={() => onActivate(surface)}
+                onClick={(event) => onSelect(event, surface)}
               >
                 <span className="truncate">{title}</span>
               </button>
@@ -1101,6 +1126,7 @@ function RightPanelTab(
   return (
     <div
       data-active-tab={props.active}
+      data-selected-tab={props.selected}
       onMouseDown={preventTabMiddleButtonDefault}
       onMouseUp={preventTabMiddleButtonDefault}
       onAuxClick={(event) => onAuxClick(event, surface)}
@@ -1114,6 +1140,7 @@ function RightPanelTab(
         props.active
           ? "bg-accent text-foreground"
           : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+        props.selected && "bg-accent/80 text-foreground ring-1 ring-inset ring-ring",
         isDragging && "relative z-10",
       )}
     >
@@ -1122,7 +1149,7 @@ function RightPanelTab(
   );
 }
 
-export function RightPanelTabs(props: RightPanelTabsProps) {
+export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
   const gt = useGT();
   const messages = useMessages();
   const focusedSurface = props.surfaces.find((surface) => surface.id === props.activeSurfaceId);
@@ -1132,6 +1159,25 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
   const tabListRef = useRef<HTMLDivElement>(null);
   const addSurfaceTriggerRef = useRef<HTMLButtonElement>(null);
   const [renamingDevice, setRenamingDevice] = useState<string | null>(null);
+  const [rawSelection, setRawSelection] = useState(EMPTY_TAB_SELECTION);
+  const selection = pruneTabSelection(
+    rawSelection,
+    props.surfaces.map((surface) => surface.id),
+  );
+  const selectedSurfaces = props.surfaces.filter((surface) => selection.selected.has(surface.id));
+  const closeGroup = (surface: RightPanelSurface | null) => {
+    if (
+      selectedSurfaces.length > 1 &&
+      props.onCloseSelectedSurfaces &&
+      (surface === null || selection.selected.has(surface.id))
+    ) {
+      props.onCloseSelectedSurfaces(selectedSurfaces);
+      setRawSelection(EMPTY_TAB_SELECTION);
+      return true;
+    }
+    return false;
+  };
+  useImperativeHandle(ref, () => ({ closeSelectedTabs: () => closeGroup(null) }));
   const [addSurfaceMenuOpen, setAddSurfaceMenuOpen] = useState(false);
   const [tabScrollState, setTabScrollState] = useState({
     hasOverflow: false,
@@ -1375,7 +1421,7 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
         break;
       }
       case "close":
-        props.onCloseSurface(surface);
+        if (!closeGroup(surface)) props.onCloseSurface(surface);
         break;
       case "close-others":
         props.onCloseOtherSurfaces(surface);
@@ -1394,10 +1440,23 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
     if (event.button !== 1) return;
     event.preventDefault();
     event.stopPropagation();
-    props.onCloseSurface(surface);
+    if (!closeGroup(surface)) props.onCloseSurface(surface);
   };
-  const onActivateTab = useStableCallback(props.onActivate);
-  const onCloseTab = useStableCallback(props.onCloseSurface);
+  const onSelectTab = useStableCallback((event: ReactMouseEvent, surface: RightPanelSurface) => {
+    const mode = event.shiftKey ? "range" : event.metaKey || event.ctrlKey ? "toggle" : "single";
+    setRawSelection(
+      selectTab({
+        ids: props.surfaces.map((candidate) => candidate.id),
+        current: { ...selection, anchorId: selection.anchorId ?? props.activeSurfaceId },
+        clickedId: surface.id,
+        mode,
+      }),
+    );
+    if (mode === "single") props.onActivate(surface);
+  });
+  const onCloseTab = useStableCallback((surface: RightPanelSurface) => {
+    if (!closeGroup(surface)) props.onCloseSurface(surface);
+  });
   const onTabAuxClick = useStableCallback(handleTabAuxClick);
   const onTabContextMenu = useStableCallback(
     (event: ReactMouseEvent, surface: RightPanelSurface) => {
@@ -1505,7 +1564,12 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
           data-right-panel-tab-list
         >
           <div className="flex h-full w-max min-w-full items-center gap-1">
-            <SortableTabList surfaces={props.surfaces} onMove={props.onMoveSurface}>
+            <SortableTabList
+              surfaces={props.surfaces}
+              selectedIds={selection.selected}
+              onMove={props.onMoveSurface}
+              onMoveGroup={props.onMoveSurfaces}
+            >
               {props.surfaces.map((surface) => {
                 const previewTabId = previewTabIdOf(surface, props.previewSessions);
                 const favicon = previewFaviconOf(
@@ -1519,6 +1583,7 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
                     surface={surface}
                     dragDisabled={!props.onMoveSurface || renamingDevice === surface.id}
                     active={surface.id === props.activeSurfaceId}
+                    selected={selection.selected.has(surface.id)}
                     pending={props.pendingSurfaceIds.has(surface.id)}
                     title={surfaceTitle(
                       surface,
@@ -1540,7 +1605,7 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
                     renaming={renamingDevice === surface.id}
                     canRename={props.onRenameDevice !== undefined}
                     ownsDesktopTitleBar={ownsDesktopTitleBar}
-                    onActivate={onActivateTab}
+                    onSelect={onSelectTab}
                     onClose={onCloseTab}
                     onAuxClick={onTabAuxClick}
                     onContextMenu={onTabContextMenu}

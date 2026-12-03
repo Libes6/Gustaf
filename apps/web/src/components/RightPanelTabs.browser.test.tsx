@@ -292,3 +292,66 @@ describe("device tab rename", () => {
     expect(onRenameDevice).toHaveBeenCalledExactlyOnceWith(DEVICE_SURFACE.id, "日本語");
   });
 });
+
+describe("selecting several tabs", () => {
+  const tabs = surfaces.slice(0, 4);
+  const tabElements = () => [...document.querySelectorAll<HTMLElement>("[data-selected-tab]")];
+  const titleButton = (tab: HTMLElement) => [...tab.querySelectorAll("button")].at(-1)!;
+  const selectedIds = () =>
+    tabElements().flatMap((tab, index) =>
+      tab.dataset.selectedTab === "true" ? [tabs[index]!.id] : [],
+    );
+  const click = (tab: HTMLElement, init: MouseEventInit = {}) =>
+    titleButton(tab).dispatchEvent(new MouseEvent("click", { bubbles: true, ...init }));
+
+  async function renderTabs() {
+    const onActivate = vi.fn();
+    const onCloseSurface = vi.fn();
+    const onCloseSelectedSurfaces = vi.fn();
+    const props = panel(tabs[0]!).props as RightPanelTabsProps;
+    const screen = await render(
+      <RightPanelTabs
+        {...props}
+        surfaces={tabs}
+        activeSurfaceId={tabs[0]!.id}
+        onActivate={onActivate}
+        onCloseSurface={onCloseSurface}
+        onCloseSelectedSurfaces={onCloseSelectedSurfaces}
+      >
+        {null}
+      </RightPanelTabs>,
+    );
+    return { screen, onActivate, onCloseSurface, onCloseSelectedSurfaces };
+  }
+
+  it("groups the active tab with a Ctrl-clicked one, selects ranges with Shift, and closes the group from any member", async () => {
+    const { screen, onActivate, onCloseSurface, onCloseSelectedSurfaces } = await renderTabs();
+    await using _screen = screen;
+
+    click(tabElements()[2]!, { ctrlKey: true });
+    await vi.waitFor(() => expect(selectedIds()).toEqual([tabs[0]!.id, tabs[2]!.id]));
+    expect(onActivate).not.toHaveBeenCalled();
+
+    click(tabElements()[3]!, { shiftKey: true });
+    await vi.waitFor(() => expect(selectedIds()).toEqual([tabs[2]!.id, tabs[3]!.id]));
+
+    tabElements()[3]!.querySelector<HTMLElement>('button[aria-label^="Close"]')!.click();
+    expect(onCloseSelectedSurfaces).toHaveBeenCalledExactlyOnceWith([tabs[2], tabs[3]]);
+    expect(onCloseSurface).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(selectedIds()).toEqual([]));
+  });
+
+  it("a plain click clears the selection and activates that tab", async () => {
+    const { screen, onActivate, onCloseSurface } = await renderTabs();
+    await using _screen = screen;
+
+    click(tabElements()[1]!, { metaKey: true });
+    await vi.waitFor(() => expect(selectedIds()).toEqual([tabs[0]!.id, tabs[1]!.id]));
+    click(tabElements()[3]!);
+    await vi.waitFor(() => expect(selectedIds()).toEqual([]));
+    expect(onActivate).toHaveBeenCalledExactlyOnceWith(tabs[3]);
+
+    tabElements()[1]!.querySelector<HTMLElement>('button[aria-label^="Close"]')!.click();
+    expect(onCloseSurface).toHaveBeenCalledExactlyOnceWith(tabs[1]);
+  });
+});
