@@ -13697,5 +13697,8 @@
   "9aae8bcfbe55b6be": "Choisissez un dossier sur la machine de la conversation.",
   "5965b96c7e7ec5f9": "Déplacer vers un projet…",
   "00f3fb6ebdbe5726": "Espace de travail de la conversation mis à jour",
-  "b794acb11127fc84": "Projet de destination"
+  "b794acb11127fc84": "Projet de destination",
+  "f95c26bb70c25451": "ID client OAuth",
+  "64d9e38d3996d3bd": "Secret client OAuth",
+  "e35b31643ec98166": "Uniquement pour les serveurs qui n'enregistrent pas eux-mêmes les clients OAuth. Laissez vide pour un enregistrement automatique."
 }

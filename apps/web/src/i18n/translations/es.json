@@ -13692,5 +13692,8 @@
   "9aae8bcfbe55b6be": "Elige una carpeta en el equipo del hilo.",
   "5965b96c7e7ec5f9": "Mover a un proyecto…",
   "00f3fb6ebdbe5726": "Espacio de trabajo del hilo actualizado",
-  "b794acb11127fc84": "Proyecto de destino"
+  "b794acb11127fc84": "Proyecto de destino",
+  "f95c26bb70c25451": "ID de cliente OAuth",
+  "64d9e38d3996d3bd": "Secreto de cliente OAuth",
+  "e35b31643ec98166": "Solo para servidores que no registran clientes OAuth por sí mismos. Déjalo vacío para registrar automáticamente."
 }

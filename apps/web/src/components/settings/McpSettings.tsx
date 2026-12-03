@@ -1211,9 +1211,12 @@ function McpEditor({
       .map((key) => ({ key, value: "", draft: "", rowId: `prefill:${key}` }));
     return [...existingEntries, ...prefilled];
   });
+  const existingOauth = transport?.type === "http" ? transport.oauth : undefined;
+  const [oauthClientId, setOauthClientId] = useState(existingOauth?.clientId ?? "");
+  const [oauthSecretDraft, setOauthSecretDraft] = useState("");
   const [error, setError] = useState("");
   const [idError, setIdError] = useState("");
-  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(existingOauth !== undefined);
   const [agents, setAgents] = useState<readonly ProviderDriverKind[] | null>(
     editing.config?.providers ?? null,
   );
@@ -1250,14 +1253,27 @@ function McpEditor({
       }
       const secrets = Object.fromEntries(rows.map((r) => [r.key, r.draft || r.value]));
       const { providers: _providers, codeMode: _codeMode, ...previous } = editing.config ?? {};
+      const clientSecret = oauthSecretDraft || existingOauth?.clientSecret;
+      const oauth =
+        oauthClientId.trim() === ""
+          ? {}
+          : {
+              oauth: {
+                clientId: oauthClientId.trim(),
+                ...(clientSecret === undefined || clientSecret === "" ? {} : { clientSecret }),
+              },
+            };
+      const { oauth: _previousOauth, ...previousHttp } =
+        editing.config?.transport.type === "http" ? editing.config.transport : {};
       const nextTransport =
         type === "stdio"
           ? ({ type, command: address, args: JSON.parse(args), cwd, env: secrets } as const)
           : ({
-              ...(editing.config?.transport.type === "http" ? editing.config.transport : {}),
+              ...previousHttp,
               type,
               url: address,
               headers: secrets,
+              ...oauth,
             } as const);
       config = decodeMcpConfig({
         ...previous,
@@ -1497,6 +1513,30 @@ function McpEditor({
                       )}
                     </p>
                   </div>
+                  {type === "http" && (
+                    <div className="grid gap-1.5">
+                      <Label htmlFor="mcp-oauth-client-id">{gt("OAuth client ID")}</Label>
+                      <Input
+                        id="mcp-oauth-client-id"
+                        value={oauthClientId}
+                        disabled={busy}
+                        spellCheck={false}
+                        onChange={(e) => setOauthClientId(e.target.value)}
+                      />
+                      <SecretInput
+                        aria-label={gt("OAuth client secret")}
+                        value={oauthSecretDraft}
+                        configured={(existingOauth?.clientSecret ?? "") !== ""}
+                        disabled={busy || oauthClientId.trim() === ""}
+                        onChange={(e) => setOauthSecretDraft(e.target.value)}
+                      />
+                      <p className="text-xs text-muted-foreground">
+                        {gt(
+                          "Only for servers that do not register OAuth clients on their own. Leave empty to register automatically.",
+                        )}
+                      </p>
+                    </div>
+                  )}
                   {type === "stdio" && (
                     <div className="grid gap-1.5">
                       <Label htmlFor="mcp-cwd">

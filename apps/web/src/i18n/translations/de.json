@@ -13697,5 +13697,8 @@
   "9aae8bcfbe55b6be": "Wähle einen Ordner auf dem Rechner des Threads.",
   "5965b96c7e7ec5f9": "In ein Projekt verschieben…",
   "00f3fb6ebdbe5726": "Arbeitsordner des Threads aktualisiert",
-  "b794acb11127fc84": "Zielprojekt"
+  "b794acb11127fc84": "Zielprojekt",
+  "f95c26bb70c25451": "OAuth-Client-ID",
+  "64d9e38d3996d3bd": "OAuth-Client-Secret",
+  "e35b31643ec98166": "Nur für Server, die OAuth-Clients nicht selbst registrieren. Leer lassen für automatische Registrierung."
 }
