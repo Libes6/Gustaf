@@ -13695,5 +13695,12 @@
   "b794acb11127fc84": "Proyecto de destino",
   "f95c26bb70c25451": "ID de cliente OAuth",
   "64d9e38d3996d3bd": "Secreto de cliente OAuth",
-  "e35b31643ec98166": "Solo para servidores que no registran clientes OAuth por sí mismos. Déjalo vacío para registrar automáticamente."
+  "e35b31643ec98166": "Solo para servidores que no registran clientes OAuth por sí mismos. Déjalo vacío para registrar automáticamente.",
+  "6d3d1d906dd31589": "This connection cannot change this thread's tools.",
+  "20f837967f6d63a7": "Finish or stop the current work to change tools.",
+  "a6fedc8efbbc33a0": "Changes apply from the next turn.",
+  "f39daf0933ffa3f9": "Could not change tools",
+  "cf696c383508f8a1": "The thread's tools were not changed.",
+  "358ba3701cd596cd": "{name} MCP server",
+  "11ae5cecb6eb540b": "Tools"
 }

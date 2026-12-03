@@ -13641,5 +13641,12 @@
   "b794acb11127fc84": "移動先プロジェクト",
   "f95c26bb70c25451": "OAuth クライアント ID",
   "64d9e38d3996d3bd": "OAuth クライアントシークレット",
-  "e35b31643ec98166": "OAuth クライアントを自動登録しないサーバー専用です。自動登録する場合は空のままにしてください。"
+  "e35b31643ec98166": "OAuth クライアントを自動登録しないサーバー専用です。自動登録する場合は空のままにしてください。",
+  "6d3d1d906dd31589": "This connection cannot change this thread's tools.",
+  "20f837967f6d63a7": "Finish or stop the current work to change tools.",
+  "a6fedc8efbbc33a0": "Changes apply from the next turn.",
+  "f39daf0933ffa3f9": "Could not change tools",
+  "cf696c383508f8a1": "The thread's tools were not changed.",
+  "358ba3701cd596cd": "{name} MCP server",
+  "11ae5cecb6eb540b": "Tools"
 }

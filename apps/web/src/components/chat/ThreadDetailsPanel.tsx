@@ -27,6 +27,7 @@ import { ThreadAutomationsPanel } from "./ThreadAutomationsPanel";
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
 import { ThreadRepositorySections } from "./ThreadRepositorySections";
 import { ThreadServersPanel } from "./ThreadServersPanel";
+import { ThreadToolsPanel } from "./ThreadToolsPanel";
 import {
   ThreadDetailsContext,
   ThreadDetailsUsage,
@@ -298,6 +299,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 environmentId={props.environmentId}
                 threadId={props.threadId}
               />
+            ) : null,
+          tools:
+            density === "full" && props.isServerThread && !props.draftId && visible.tools ? (
+              <ThreadToolsPanel environmentId={props.environmentId} threadId={props.threadId} />
             ) : null,
           relationships:
             density === "full" && !props.draftId && (visible.lineage || visible.sideChats) ? (
