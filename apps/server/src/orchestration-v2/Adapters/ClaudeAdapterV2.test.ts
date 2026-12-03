@@ -766,6 +766,19 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
     assert.isFalse(overrides.allowedTools?.includes(ClaudeAdapterV2.CLAUDE_T3_MCP_TOOL_WILDCARD));
   });
 
+  it("denies the skills switched off for the thread, leaving names a rule cannot carry", () => {
+    const mcpSession = {
+      ...mcpSessionFor(ThreadId.make("thread-claude-disabled-skills")),
+      disabledSkills: ["deploy", "plugin:review", "odd(name)"],
+    } satisfies McpProviderSession.McpProviderSessionConfig;
+    const overrides = ClaudeAdapterV2.claudeMcpQueryOverrides({
+      mcpSession,
+      readOnlySandbox: false,
+    });
+
+    assert.deepEqual(overrides.disallowedTools, ["Skill(deploy)", "Skill(plugin:review)"]);
+  });
+
   it("hands user servers to Claude unapproved, with their disabled tools denied", () => {
     const threadId = ThreadId.make("thread-claude-mcp-user-servers");
     const mcpSession = {
