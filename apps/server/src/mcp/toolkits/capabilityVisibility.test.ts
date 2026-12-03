@@ -20,6 +20,7 @@ import { PreviewToolkit } from "./preview/tools.ts";
 import { PreviewControlsToolkit } from "./previewControls/tools.ts";
 import { ProjectToolkit } from "./project/tools.ts";
 import { SubscriptionsToolkit } from "./subscriptions/tools.ts";
+import { McpServersToolkit } from "./mcpServers/tools.ts";
 import { ThemeToolkit } from "./theme/tools.ts";
 import { ThreadToolkit } from "./thread/tools.ts";
 import { WorktreeToolkit } from "./worktree/tools.ts";
@@ -150,6 +151,7 @@ const HIDDEN_FROM_CHILDREN = {
     "t3_environment_link",
     "t3_environment_unlink",
   ],
+  "MCP server setup": ["t3_mcp_server_add"],
   "subscriptions and theme": [
     "t3_subscriptions_list",
     "t3_subscriptions_upsert",
@@ -199,6 +201,7 @@ it.effect(
         EnvironmentToolkit,
         SubscriptionsToolkit,
         ThemeToolkit,
+        McpServersToolkit,
         AttachmentToolkit,
         WorktreeToolkit,
       ];

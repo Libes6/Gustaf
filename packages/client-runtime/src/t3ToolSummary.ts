@@ -1224,6 +1224,23 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "mcp-server-add": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg(
+              "{count, plural, one {Added an MCP server {count} time} other {Added an MCP server {count} times}}",
+              { count },
+            ),
+          )
+        : resolve(
+            msg(
+              "{count, plural, one {Tried to add an MCP server {count} time} other {Tried to add an MCP server {count} times}}",
+              { count },
+            ),
+          );
+      break;
+    }
     case "environment-links": {
       const count = selected.length;
       label = done
