@@ -7,6 +7,7 @@ import {
 } from "./orchestrationV2.ts";
 import { AchievementReportInput, AchievementsError, AchievementsSnapshot } from "./achievements.ts";
 import { OrchestrationDispatchCommandError } from "./orchestrationDispatch.ts";
+import { AgentToolsList, AgentToolsListError, AgentToolsListInput } from "./agentTools.ts";
 import {
   McpAppCallToolInput,
   McpAppCallToolResult,
@@ -677,6 +678,7 @@ export const WS_METHODS = {
   serverGetConfig: "server.getConfig",
   serverGetNpmRelease: "server.getNpmRelease",
   serverRefreshProviders: "server.refreshProviders",
+  toolsList: "tools.list",
   serverUpdateProvider: "server.updateProvider",
   serverUpdateServer: "server.updateServer",
   serverUpdateServerWithProgress: "server.updateServerWithProgress",
@@ -889,6 +891,12 @@ const WsServerGetConfigRpc = Rpc.make(WS_METHODS.serverGetConfig, {
   payload: Schema.Struct({}),
   success: ServerConfig,
   error: Schema.Union([KeybindingsConfigError, ServerSettingsError, EnvironmentAuthorizationError]),
+});
+
+const WsToolsListRpc = Rpc.make(WS_METHODS.toolsList, {
+  payload: AgentToolsListInput,
+  success: AgentToolsList,
+  error: Schema.Union([AgentToolsListError, ServerSettingsError, EnvironmentAuthorizationError]),
 });
 
 export const WsServerRefreshProvidersRpc = Rpc.make(WS_METHODS.serverRefreshProviders, {
@@ -2887,6 +2895,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerProbeRpc,
   WsServerGetConfigRpc,
   WsServerRefreshProvidersRpc,
+  WsToolsListRpc,
   WsServerUpdateProviderRpc,
   WsProviderConsumeResetCreditRpc,
   WsProviderAuthStartRpc,
