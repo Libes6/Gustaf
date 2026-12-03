@@ -10,7 +10,11 @@ import {
   type EnvironmentId,
   type ThreadId,
 } from "@t3tools/contracts";
-import { effectiveMcpServerEnabled } from "@t3tools/shared/agentTools";
+import {
+  effectiveMcpServerEnabled,
+  threadToolSwitchesLocked,
+  withMcpServerSwitch,
+} from "@t3tools/shared/agentTools";
 import { useGT, useMessages } from "gt-react";
 import { WrenchIcon } from "lucide-react";
 import { useState } from "react";
@@ -25,7 +29,6 @@ import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { Switch } from "../ui/switch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
-import { threadToolSwitchesLocked, withMcpServerSwitch } from "./ThreadDetailsTools.logic";
 import {
   THREAD_DETAILS_PANEL_ICON_CLASS,
   THREAD_DETAILS_PANEL_ROW_CONTENT_CLASS,
