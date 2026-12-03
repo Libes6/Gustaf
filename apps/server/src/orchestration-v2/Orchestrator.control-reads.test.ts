@@ -627,6 +627,38 @@ it.effect("stores a thread's tool overrides and clears them when nothing is swit
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("starts a thread with the tool overrides it was created with", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const create = (name: string, toolOverrides: { mcpServers: Record<string, boolean> }) =>
+      orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make(`create-${name}`),
+        threadId: ThreadId.make(`thread:${name}`),
+        projectId: ProjectId.make("project:tool-overrides"),
+        title: name,
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        toolOverrides,
+        createdBy: "agent",
+        creationSource: "mcp",
+      });
+    yield* create("inherits", { mcpServers: { github: false } });
+    yield* create("empty", { mcpServers: {} });
+    assert.deepEqual(
+      (yield* projections.getThread(ThreadId.make("thread:inherits"))).toolOverrides,
+      {
+        mcpServers: { github: false },
+      },
+    );
+    assert.isUndefined((yield* projections.getThread(ThreadId.make("thread:empty"))).toolOverrides);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect(
   "dispatches metadata, queue resume and request controls without hydrating unrelated history",
   () =>

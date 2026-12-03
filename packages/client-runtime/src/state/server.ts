@@ -1668,6 +1668,13 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:scheduled-tasks:live",
       tag: WS_METHODS.scheduledTasksSubscribe,
     }),
+    // The thread's own switches come from its shell; this answers what settings and the project give.
+    toolsList: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:tools:list",
+      tag: WS_METHODS.toolsList,
+      staleTimeMs: 30_000,
+      refreshTrigger: ({ environmentId }) => settingsValueAtom(environmentId),
+    }),
     subscriptions: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:subscriptions",
       tag: WS_METHODS.subscriptionsList,

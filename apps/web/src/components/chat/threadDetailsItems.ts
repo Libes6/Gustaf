@@ -21,6 +21,11 @@ export const THREAD_DETAILS_ITEMS = [
   },
   { id: "automations", label: msg("Automations"), defaultVisible: true },
   {
+    id: "tools",
+    label: msg("Tools", { $context: "thread details item: MCP servers this thread can use" }),
+    defaultVisible: true,
+  },
+  {
     id: "lineage",
     label: msg("Lineage", { $context: "thread details item: parent and child agents" }),
     defaultVisible: true,
@@ -86,6 +91,11 @@ export const THREAD_DETAILS_BLOCKS = [
     label: msg("Servers", { $context: "thread details item: running dev servers" }),
   },
   { id: "automations", group: null, label: msg("Automations") },
+  {
+    id: "tools",
+    group: null,
+    label: msg("Tools", { $context: "thread details item: MCP servers this thread can use" }),
+  },
   { id: "relationships", group: null, label: msg("Lineage and side chats") },
   { id: "tasks", group: null, label: msg("Agent tasks") },
   { id: "usage", group: null, label: msg("Usage limits") },
