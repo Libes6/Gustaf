@@ -27,6 +27,7 @@ import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
 import { UsageModelFilter } from "./usage.ts";
 import { SecretProviderId, SecretProviderSlug } from "./secretReference.ts";
 import { containsSecretReference, SettingsSecretValue } from "./settingsSecretValue.ts";
+import { DisabledSkills, DisabledSkillsProjectOverride } from "./agentTools.ts";
 import {
   McpServerConfig,
   McpServerId,
@@ -1261,7 +1262,7 @@ export const ProjectProviderInstanceOverride = Schema.Struct({
 export type ProjectProviderInstanceOverride = typeof ProjectProviderInstanceOverride.Type;
 
 /** Absent keys inherit; null is a value for nullable settings.
- * providerInstances and mcpServers override fields per entry; other keys replace the whole setting. */
+ * providerInstances, mcpServers and disabledSkills override per entry; other keys replace the whole setting. */
 export const ProjectSettingsOverrides = Schema.Struct({
   worktreeCleanup: Schema.optionalKey(WorktreeCleanup),
   defaultModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
@@ -1294,7 +1295,11 @@ export const ProjectSettingsOverrides = Schema.Struct({
     Schema.Record(ProviderInstanceId, ProjectProviderInstanceOverride),
   ),
   mcpServers: Schema.optionalKey(Schema.Record(McpServerId, ProjectMcpServerOverride)),
-} satisfies Record<ProjectScopedServerSettingKey | "providerInstances" | "mcpServers", unknown>);
+  disabledSkills: Schema.optionalKey(DisabledSkillsProjectOverride),
+} satisfies Record<
+  ProjectScopedServerSettingKey | "providerInstances" | "mcpServers" | "disabledSkills",
+  unknown
+>);
 export type ProjectSettingsOverrides = typeof ProjectSettingsOverrides.Type;
 
 // Whole-entry writers must round-trip unknown keys; keep the type closed to catch misspellings.
@@ -1659,6 +1664,8 @@ export const ServerSettings = Schema.Struct({
   mcpServers: Schema.Record(McpServerId, McpServerConfig).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
+  /** Skill names hidden from every agent on this environment. */
+  disabledSkills: DisabledSkills.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 
   usageHistoryRetentionDays: UsageHistoryRetentionDays.pipe(
     Schema.withDecodingDefault(Effect.succeed(92)),
@@ -2062,6 +2069,7 @@ export const ServerSettingsPatch = Schema.Struct({
   ),
   // Merge per entry like textGenerators; null removes an entry. Redaction markers keep secrets.
   mcpServers: Schema.optionalKey(Schema.Record(McpServerId, Schema.NullOr(McpServerConfig))),
+  disabledSkills: Schema.optionalKey(DisabledSkills),
 
   usageHistoryRetentionDays: Schema.optionalKey(UsageHistoryRetentionDays),
 

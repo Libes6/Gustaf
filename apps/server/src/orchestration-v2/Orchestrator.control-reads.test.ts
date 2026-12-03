@@ -580,6 +580,53 @@ it.effect("mark unread leaves a future snooze untouched", () =>
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("stores a thread's tool overrides and clears them when nothing is switched", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = ThreadId.make("thread:tool-overrides");
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create-tool-overrides"),
+      threadId,
+      projectId: ProjectId.make("project:tool-overrides"),
+      title: "Tools",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const before = yield* projections.getThread(threadId);
+    assert.isUndefined(before.toolOverrides);
+
+    yield* orchestrator.dispatch({
+      type: "thread.tool-overrides.set",
+      commandId: CommandId.make("set-tool-overrides"),
+      threadId,
+      toolOverrides: { mcpServers: { github: true }, skills: { review: false } },
+    });
+    const set = yield* projections.getThread(threadId);
+    assert.deepEqual(set.toolOverrides, {
+      mcpServers: { github: true },
+      skills: { review: false },
+    });
+    assert.deepEqual(set.updatedAt, before.updatedAt);
+    const shell = yield* projections.getThreadShell(threadId);
+    assert.deepEqual(shell?.toolOverrides, set.toolOverrides);
+
+    yield* orchestrator.dispatch({
+      type: "thread.tool-overrides.set",
+      commandId: CommandId.make("clear-tool-overrides"),
+      threadId,
+      toolOverrides: { mcpServers: {} },
+    });
+    assert.isUndefined((yield* projections.getThread(threadId)).toolOverrides);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect(
   "dispatches metadata, queue resume and request controls without hydrating unrelated history",
   () =>

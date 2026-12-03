@@ -293,7 +293,11 @@ function pickOverrideKeys(entry: ProjectSettingsOverrides | undefined, known: bo
 }
 
 // Older clients omit per-entry maps during whole-entry replacement; preserve them to avoid wiping overrides.
-const PER_ENTRY_PROJECT_OVERRIDE_KEYS = ["providerInstances", "mcpServers"] as const;
+const PER_ENTRY_PROJECT_OVERRIDE_KEYS = [
+  "providerInstances",
+  "mcpServers",
+  "disabledSkills",
+] as const;
 
 function mergeProjectSettingsOverridesPatch(
   current: Readonly<Record<string, ProjectSettingsOverrides>>,
