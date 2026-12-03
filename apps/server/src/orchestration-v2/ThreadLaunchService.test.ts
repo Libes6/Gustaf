@@ -2340,7 +2340,7 @@ it.effect("rejects a server-allocated launch replay with a mismatching thread id
       assert.fail(`expected ThreadLaunchError, got ${failed._tag}`);
     }
     assert.equal(failed.operation, "create-thread");
-    assert.include(String(failed.cause), "cannot be replayed");
+    assert.include(String(failed.cause), "cannot identify");
   }).pipe(Effect.provide(harness.layer));
 });
 
@@ -2380,7 +2380,7 @@ it.effect("does not treat an unrelated accepted command receipt as a launch", ()
       assert.fail(`expected ThreadLaunchError, got ${failed._tag}`);
     }
     assert.equal(failed.operation, "create-thread");
-    assert.include(String(failed.cause), "cannot be replayed");
+    assert.include(String(failed.cause), "cannot identify");
     const projection = yield* threads.getThreadProjection(threadId);
     assert.equal(projection.messages.length, 0);
     assert.equal(projection.runs.length, 0);
@@ -2424,7 +2424,7 @@ it.effect("bounds concurrent first launches to one thread per command", () =>
           assert.fail(`expected ThreadLaunchError, got ${error._tag}`);
         }
         assert.equal(error.operation, "create-thread");
-        assert.include(String(error.cause), "cannot be replayed");
+        assert.include(String(error.cause), "cannot identify");
         const retried = yield* launches.launch(rest);
         assert.equal(retried.threadId, threadId);
       }

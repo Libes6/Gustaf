@@ -136,6 +136,7 @@ export const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "t3 relay requests",
   "t3 relay allow",
   "t3 relay deny",
+  "t3 relay approver",
   "t3 auth",
   "t3 auth connect-device",
   "t3 auth connect-device approve",
