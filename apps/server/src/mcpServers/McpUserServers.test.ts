@@ -6,6 +6,7 @@ import {
   ProviderDriverKind,
   SecretProviderId,
   ServerSettings as ServerSettingsSchema,
+  type ThreadToolOverrides,
 } from "@t3tools/contracts";
 import type { NativeMcpSources } from "@t3tools/provider-core/server/mcpSession";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
@@ -53,6 +54,7 @@ interface Options {
   /** Signed-in servers whose token is due for a refresh. */
   readonly refreshDue?: ReadonlyArray<string>;
   readonly filtersTools?: boolean;
+  readonly toolOverrides?: ThreadToolOverrides;
   readonly native?: {
     readonly sources: NativeMcpSources;
     readonly servers: ReadonlyArray<NativeMcpServer>;
@@ -115,6 +117,7 @@ const resolve = (settings: unknown, options: Options = {}) =>
       ...(options.native === undefined ? {} : { native: options.native.sources }),
       ...(options.unusable === undefined ? {} : { unusable: options.unusable }),
       ...(options.filtersTools === true ? { filtersTools: true } : {}),
+      ...(options.toolOverrides === undefined ? {} : { toolOverrides: options.toolOverrides }),
     });
   }).pipe(withUserServers(settings, options));
 
@@ -126,6 +129,7 @@ const sessionKey = (settings: unknown, options: Options = {}) =>
       driver: ProviderDriverKind.make(options.driver ?? "codex"),
       ...(options.unusable === undefined ? {} : { unusable: options.unusable }),
       ...(options.filtersTools === true ? { filtersTools: true } : {}),
+      ...(options.toolOverrides === undefined ? {} : { toolOverrides: options.toolOverrides }),
     });
   }).pipe(withUserServers(settings, options));
 
@@ -152,6 +156,21 @@ it.effect("applies a project's switches over each server's own, and nothing else
       "on",
       "flipped",
     ]);
+  }),
+);
+
+it.effect("lets a thread switch a server over settings and project overrides", () =>
+  Effect.gen(function* () {
+    const settings = {
+      mcpServers: { on: http(true), off: http(false), project: http(true), ghost: http(true) },
+      projectSettingsOverrides: { [projectId]: { mcpServers: { project: { enabled: false } } } },
+    };
+    const toolOverrides = {
+      mcpServers: { on: false, off: true, project: true, unknown: true },
+    };
+    assert.deepEqual(ids(yield* resolve(settings)), ["on", "ghost"]);
+    assert.deepEqual(ids(yield* resolve(settings, { toolOverrides })), ["off", "project", "ghost"]);
+    assert.notEqual(yield* sessionKey(settings), yield* sessionKey(settings, { toolOverrides }));
   }),
 );
 

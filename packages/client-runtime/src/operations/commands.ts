@@ -27,6 +27,7 @@ import {
   type RuntimeMode,
   type RuntimeRequestId,
   type ThreadId,
+  type ThreadToolOverrides,
   type ThreadEnvMode,
   type UploadChatAttachment,
   type GuestMessageId,
@@ -625,6 +626,20 @@ export const setThreadAutoSettle = Effect.fn("EnvironmentCommands.setThreadAutoS
     enabled: input.enabled,
   });
 });
+
+export interface SetThreadToolOverridesInput extends ThreadCommandInput {
+  readonly toolOverrides: ThreadToolOverrides;
+}
+export const setThreadToolOverrides = Effect.fn("EnvironmentCommands.setThreadToolOverrides")(
+  function* (input: SetThreadToolOverridesInput) {
+    return yield* dispatch({
+      type: "thread.tool-overrides.set",
+      commandId: yield* allocateCommandId(input),
+      threadId: input.threadId,
+      toolOverrides: input.toolOverrides,
+    });
+  },
+);
 
 export const reorderPinnedThread = Effect.fn("EnvironmentCommands.reorderPinnedThread")(function* (
   input: ReorderPinnedThreadInput,

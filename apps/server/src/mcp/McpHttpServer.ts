@@ -355,7 +355,11 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
           Option.getOrUndefined(decodeDriverKind(thread.providerInstanceId));
         if (driver !== undefined) {
           return yield* mcpUserServers.value
-            .hasCodeModeServers({ projectId: shell.projectId, driver })
+            .hasCodeModeServers({
+              projectId: shell.projectId,
+              driver,
+              ...(shell.toolOverrides === undefined ? {} : { toolOverrides: shell.toolOverrides }),
+            })
             .pipe(Effect.orElseSucceed(() => false));
         }
       }

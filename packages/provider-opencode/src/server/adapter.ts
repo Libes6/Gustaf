@@ -1,6 +1,8 @@
 import type {
   Event as OpenCodeEvent,
   Message as OpenCodeMessage,
+  McpLocalConfig,
+  McpRemoteConfig,
   Part as OpenCodePart,
   PermissionRequest,
   PermissionRuleset,
@@ -41,6 +43,7 @@ import {
 } from "@t3tools/contracts";
 import { OpenCodeSettings } from "../settings.ts";
 import * as Cause from "effect/Cause";
+import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -70,6 +73,7 @@ import { t3OrchestrationSystemPrompt } from "@t3tools/provider-core/server/orche
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
 import { readableProviderErrorMessage } from "./providerErrorMessage.ts";
+import { USER_MCP_PERMISSION, userMcpPrefix, userMcpServerName } from "./userMcp.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
@@ -649,8 +653,29 @@ const OPENCODE_RESTRICTED_PERMISSIONS = [
   "doom_loop",
 ] as const;
 
+/**
+ * OpenCode shares a directory's MCP servers between its sessions. Hide every thread's user
+ * servers, then give this thread's the policy's default for tools without a rule.
+ */
+function withUserMcpRules(rules: PermissionRuleset, userMcpPrefix: string): PermissionRuleset {
+  const fallback = rules.findLast((rule) => rule.permission === "*")?.action ?? "ask";
+  return [
+    ...rules,
+    { permission: USER_MCP_PERMISSION, pattern: "*", action: "deny" },
+    { permission: `${userMcpPrefix}*`, pattern: "*", action: fallback },
+  ];
+}
+
 /** OpenCode has no OS sandbox; permission rules must enforce non-interactive policies too. */
 export function openCodePermissionRules(
+  runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
+  userMcpPrefix?: string,
+): PermissionRuleset {
+  const rules = baseOpenCodePermissionRules(runtimePolicy);
+  return userMcpPrefix === undefined ? rules : withUserMcpRules(rules, userMcpPrefix);
+}
+
+function baseOpenCodePermissionRules(
   runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
 ): PermissionRuleset {
   const sandboxPolicy = recordValue(runtimePolicy, "sandboxPolicy");
@@ -774,8 +799,9 @@ export function openCodeChildPermissionRules(
   runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
   childRules: PermissionRuleset,
   previousParentRules: PermissionRuleset = [],
+  userMcpPrefix?: string,
 ): PermissionRuleset {
-  const parentRules = openCodePermissionRules(runtimePolicy);
+  const parentRules = openCodePermissionRules(runtimePolicy, userMcpPrefix);
   const inheritedRules = [
     ...parentRules.filter(
       (rule) => rule.permission === "external_directory" || rule.action === "deny",
@@ -1048,6 +1074,15 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   const continuationRequests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
   const messageIdClock = yield* Ref.make({ epochMillis: -1, counter: 0 });
+  const crypto = yield* Digest.Digest;
+  // OpenCode 1.x cannot remove an MCP server, only disconnect it. The newest session to register a
+  // name owns it, so an older session closing later cannot disconnect its replacement.
+  const userMcpOwners = new Map<string, object>();
+  // Servers whose disconnect failed. OpenCode shares them with the directory's other sessions,
+  // so the next session retries until they are gone.
+  const strandedUserMcp = new Map<string, { readonly name: string; readonly directory: string }>();
+  const userMcpKey = (mcp: { readonly name: string; readonly directory: string }) =>
+    `${mcp.directory}\0${mcp.name}`;
 
   return ProviderAdapter.ProviderAdapterV2.of({
     instanceId: options.instanceId,
@@ -1093,7 +1128,11 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
         });
 
         const mcpSession = yield* mcpSessions.read(input.threadId);
+        // An external server could be on another host, so it never receives T3's or the user's secrets.
         const hasT3Mcp = mcpSession !== undefined && !connection.external;
+        const userMcpRulesPrefix = yield* userMcpPrefix(input.threadId).pipe(
+          Effect.provideService(Digest.Digest, crypto),
+        );
         const orchestrationSystemPrompt = t3OrchestrationSystemPrompt(
           hasT3Mcp,
           mcpSession?.capabilities?.has("device") === true,
@@ -1109,6 +1148,79 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 oauth: false,
               },
             }),
+          );
+        }
+
+        const disconnectUserMcp = (mcp: { readonly name: string; readonly directory: string }) =>
+          OpenCodeRuntime.runOpenCodeSdk("mcp.disconnect", (signal) =>
+            client.mcp.disconnect({ name: mcp.name, directory: mcp.directory }, { signal }),
+          ).pipe(
+            Effect.timeout("5 seconds"),
+            Effect.tap(() => Effect.sync(() => strandedUserMcp.delete(userMcpKey(mcp)))),
+            Effect.catch((error) =>
+              Effect.sync(() => strandedUserMcp.set(userMcpKey(mcp), mcp)).pipe(
+                Effect.andThen(
+                  Effect.logWarning("Could not disconnect an MCP server from OpenCode.", error),
+                ),
+              ),
+            ),
+          );
+        if (hasT3Mcp) {
+          const owner = {};
+          const registered: Array<{ readonly name: string; readonly directory: string }> = [];
+          const wanted = new Set<string>();
+          for (const server of mcpSession.userServers ?? []) {
+            const name = yield* userMcpServerName(input.threadId, server.id).pipe(
+              Effect.provideService(Digest.Digest, crypto),
+            );
+            wanted.add(userMcpKey({ name, directory: cwd }));
+            // OpenCode 1.x starts a local server in the session's directory and has no cwd setting.
+            if (server.type === "stdio" && server.cwd !== cwd) {
+              yield* Effect.logWarning("Skipped a user MCP server that needs its own directory.", {
+                server: server.id,
+              });
+              continue;
+            }
+            const config: McpLocalConfig | McpRemoteConfig =
+              server.type === "stdio"
+                ? {
+                    type: "local",
+                    command: [server.command, ...server.args],
+                    environment: { ...server.env },
+                  }
+                : { type: "remote", url: server.url, headers: { ...server.headers }, oauth: false };
+            const added = yield* OpenCodeRuntime.runOpenCodeSdk("mcp.add", () =>
+              client.mcp.add({ name, config }),
+            ).pipe(
+              Effect.as(true),
+              Effect.catch((error) =>
+                Effect.logWarning("Could not add a user MCP server to OpenCode.", {
+                  server: server.id,
+                  detail: error.detail,
+                }).pipe(Effect.as(false)),
+              ),
+            );
+            if (!added) continue;
+            userMcpOwners.set(userMcpKey({ name, directory: cwd }), owner);
+            strandedUserMcp.delete(userMcpKey({ name, directory: cwd }));
+            registered.push({ name, directory: cwd });
+          }
+          // A disabled server or a changed thread switch leaves the session; stop what it left behind.
+          for (const entry of Array.from(strandedUserMcp.values())) {
+            if (!wanted.has(userMcpKey(entry))) yield* disconnectUserMcp(entry);
+          }
+          yield* Scope.addFinalizer(
+            scope,
+            Effect.suspend(() =>
+              Effect.forEach(
+                registered.filter((entry) => userMcpOwners.get(userMcpKey(entry)) === owner),
+                (entry) =>
+                  disconnectUserMcp(entry).pipe(
+                    Effect.tap(() => Effect.sync(() => userMcpOwners.delete(userMcpKey(entry)))),
+                  ),
+                { concurrency: 8, discard: true },
+              ),
+            ),
           );
         }
 
@@ -1560,6 +1672,8 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             const childPermission = openCodeChildPermissionRules(
               turn.runtimePolicy,
               nativeChildSession.permission ?? [],
+              undefined,
+              userMcpRulesPrefix,
             );
             yield* sdkCall(
               "session.update",
@@ -1594,7 +1708,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
               wake: null,
               lifecyclePermit: Semaphore.makeUnsafe(1),
               permission: childPermission,
-              inheritedPermission: openCodePermissionRules(turn.runtimePolicy),
+              inheritedPermission: openCodePermissionRules(turn.runtimePolicy, userMcpRulesPrefix),
             });
             yield* emitProviderEvent({
               type: "app_thread.created",
@@ -3387,14 +3501,19 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           state: OpenCodeThreadState,
           policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
         ) {
-          const parentRules = openCodePermissionRules(policy);
+          const parentRules = openCodePermissionRules(policy, userMcpRulesPrefix);
           const pending = [state];
           for (let target = pending.pop(); target !== undefined; target = pending.pop()) {
             const previous = target.permission;
             const permission =
               target.parentSubagent === null
                 ? parentRules
-                : openCodeChildPermissionRules(policy, previous, target.inheritedPermission);
+                : openCodeChildPermissionRules(
+                    policy,
+                    previous,
+                    target.inheritedPermission,
+                    userMcpRulesPrefix,
+                  );
             if (
               permission.length !== previous.length ||
               !permission.every((rule, index) => permissionRuleEquals(rule, previous[index]!))
@@ -3644,7 +3763,10 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                   providerThread: threadInput.existingProviderThread,
                 });
               }
-              const permission = openCodePermissionRules(threadInput.runtimePolicy);
+              const permission = openCodePermissionRules(
+                threadInput.runtimePolicy,
+                userMcpRulesPrefix,
+              );
               // OpenCode generates a title only when session.create leaves it unset.
               const response = yield* sdkCall("session.create", { permission }, () =>
                 client.session.create({ permission }),
@@ -4371,7 +4493,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 yield* sdkCall("session.update", { sessionID: fork.id }, () =>
                   client.session.update({
                     sessionID: fork.id,
-                    permission: openCodePermissionRules(input.runtimePolicy),
+                    permission: openCodePermissionRules(input.runtimePolicy, userMcpRulesPrefix),
                   }),
                 );
                 retainedThread = {
@@ -4495,7 +4617,8 @@ export type OpenCodeAdapterV2DriverEnv =
   | IdAllocator.IdAllocatorV2
   | McpProviderSessions.McpProviderSessions
   | ProviderEventLoggers.ProviderEventLoggers
-  | ProviderHost.ProviderHost;
+  | ProviderHost.ProviderHost
+  | Digest.Digest;
 
 export const OpenCodeAdapterV2Driver: ProviderAdapterDriver<
   OpenCodeSettings,

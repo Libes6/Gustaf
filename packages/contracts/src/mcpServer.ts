@@ -53,9 +53,18 @@ export const McpStdioTransport = Schema.Struct({
 });
 export type McpStdioTransport = typeof McpStdioTransport.Type;
 
+/** An OAuth client registered with the server's authorization server by hand, for servers that do not register clients on their own. */
+export const McpOAuthClient = Schema.Struct({
+  clientId: TrimmedNonEmptyString,
+  /** A credential, like `headers` values. Absent for a public client. */
+  clientSecret: Schema.optionalKey(SettingsSecretValue),
+});
+export type McpOAuthClient = typeof McpOAuthClient.Type;
+
 export const McpHttpTransport = Schema.Struct({
   type: Schema.Literal("http"),
   url: HttpUrl,
+  oauth: Schema.optionalKey(McpOAuthClient),
   /** Values are credentials, like stdio `env`. */
   bearerTokenEnvVar: Schema.optionalKey(ProviderInstanceEnvironmentVariableName),
   requiresSignIn: Schema.optionalKey(Schema.Boolean),

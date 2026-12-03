@@ -2,8 +2,10 @@ import {
   BackgroundActivityProfile,
   BackgroundActivityProfileSelection,
   ExecutionEnvironmentDescriptor,
+  McpServerId,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
+  ProjectId,
   ServerSettings,
   ServerSettingsPatch,
 } from "@t3tools/contracts";
@@ -107,8 +109,47 @@ const EnvironmentErrorsReadTool = Tool.make("t3_environment_errors_read", {
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);
+const McpServerRow = Schema.Struct({
+  id: McpServerId,
+  name: Schema.NullOr(Schema.String),
+  transport: Schema.Literals(["stdio", "http"]),
+  host: Schema.NullOr(Schema.String).annotate({
+    description: "An http server's host; never its credentials.",
+  }),
+  enabled: Schema.Boolean.annotate({ description: "The server's own switch for every project." }),
+  projectEnabled: Schema.NullOr(Schema.Boolean).annotate({
+    description: "The project's switch for it; null inherits `enabled`.",
+  }),
+  effective: Schema.Boolean,
+});
+const McpServersReadTool = Tool.make("t3_mcp_servers_read", {
+  ...shared,
+  description:
+    "List the MCP servers configured on this environment and, with `projectId`, whether each is on for that project. Never returns credentials.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    projectId: Schema.optionalKey(ProjectId),
+  }),
+  success: Schema.Struct({ servers: Schema.Array(McpServerRow) }),
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false);
+const McpServerSwitchTool = Tool.make("t3_mcp_server_switch", {
+  ...shared,
+  description:
+    "Turn a configured MCP server on or off for one project, or `null` to inherit the server's own switch. Takes effect in threads that start afterwards. Adding servers: ask the user to use Settings.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    projectId: ProjectId,
+    serverId: McpServerId,
+    enabled: Schema.NullOr(Schema.Boolean),
+  }),
+  success: McpServerRow,
+}).annotate(Tool.Destructive, true);
 export const EnvironmentToolkit = Toolkit.make(
   hiddenFromSubagentsTool(EnvironmentReadTool),
   hiddenFromSubagentsTool(EnvironmentPreferencesTool),
   hiddenFromSubagentsTool(EnvironmentErrorsReadTool),
+  hiddenFromSubagentsTool(McpServersReadTool),
+  hiddenFromSubagentsTool(McpServerSwitchTool),
 );

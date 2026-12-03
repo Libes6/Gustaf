@@ -677,11 +677,13 @@ export const layerWithOptions = (
             .pipe(Effect.orElseSucceed(() => undefined));
           if (adapter === undefined) return none;
           const native = adapter.nativeMcpSources;
+          const toolOverrides = thread.value.toolOverrides;
           const keyInput = {
             projectId,
             driver: adapter.driver,
             filtersTools: adapter.filtersMcpTools === true,
             abortsOnFailedMcpServer: adapter.abortsOnFailedMcpServer === true,
+            ...(toolOverrides === undefined ? {} : { toolOverrides }),
           };
           const unusable = yield* knownUnusableFor(keyInput.abortsOnFailedMcpServer);
           const withUnusable = unusable === undefined || unusable.size === 0 ? {} : { unusable };
@@ -698,12 +700,14 @@ export const layerWithOptions = (
             ...(native === undefined ? {} : { native }),
             ...withUnusable,
             ...filtersTools,
+            ...(toolOverrides === undefined ? {} : { toolOverrides }),
           });
           const key = yield* mcpUserServers.value.sessionKey({
             projectId,
             driver: adapter.driver,
             ...withUnusable,
             ...filtersTools,
+            ...(toolOverrides === undefined ? {} : { toolOverrides }),
           });
           return {
             servers,

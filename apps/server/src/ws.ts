@@ -1,4 +1,8 @@
-import { GitCommandError, OrchestrationDispatchCommandError } from "@t3tools/contracts";
+import {
+  AgentToolsListError,
+  GitCommandError,
+  OrchestrationDispatchCommandError,
+} from "@t3tools/contracts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
 import * as AchievementService from "./achievements/AchievementService.ts";
@@ -132,6 +136,8 @@ import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
 import * as McpAppRequests from "./mcpApps/McpAppRequests.ts";
 import * as McpSignIn from "./mcpApps/McpSignIn.ts";
+import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
+import { listAgentTools } from "./mcp/resolveAgentTools.ts";
 import * as McpServerPreview from "./mcpServers/McpServerPreview.ts";
 import * as McpServerImport from "./mcpServers/McpServerImport.ts";
 import * as McpRegistry from "./mcpServers/McpRegistry.ts";
@@ -2615,6 +2621,34 @@ export const layerWsRpc = (
               }),
             ),
           ),
+        [WS_METHODS.toolsList]: Effect.fn("ws.toolsList")(function* (input) {
+          const fail = (message: string) => new AgentToolsListError({ message });
+          const shell =
+            input.threadId === undefined
+              ? null
+              : yield* threadManagement
+                  .getThreadShell(input.threadId)
+                  .pipe(
+                    Effect.mapError(
+                      (cause) =>
+                        new AgentToolsListError({ message: "Could not read the thread.", cause }),
+                    ),
+                  );
+          if (input.threadId !== undefined && shell === null) {
+            return yield* fail("This thread does not exist.");
+          }
+          const projectId = shell?.projectId ?? input.projectId;
+          if (projectId === undefined) return yield* fail("Name a thread or a project.");
+          const policy = yield* Effect.serviceOption(ManagedPolicy.ManagedPolicy);
+          return listAgentTools({
+            settings: yield* serverSettings.getSettings,
+            projectId,
+            toolOverrides: shell?.toolOverrides,
+            localDenied:
+              Option.isSome(policy) &&
+              ManagedPolicy.deniedBy(policy.value, "localMcpServers") !== undefined,
+          });
+        }),
         [WS_METHODS.serverRefreshProviders]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(function* (input) {

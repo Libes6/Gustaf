@@ -30,6 +30,7 @@ import { useBrowserDefaults } from "./browserDefaults";
 import { useBrowserPointerStore } from "./browserPointerStore";
 import { HostedBrowserWebview } from "./HostedBrowserWebview";
 import { openUrlInPreview } from "./openFileInPreview";
+import { useHibernatedTabIds } from "./previewHibernation";
 import { rendersServerTabNatively } from "./previewRuntime";
 import { previewRuntimeTabId } from "./previewRuntimeTabId";
 
@@ -135,7 +136,14 @@ export function ElectronBrowserHost() {
   const previewByThreadKey = useActivePreviewSessions();
   const primaryEnvironmentId = useAtomValue(primaryEnvironmentIdAtom);
   useDesktopHostedPreviewSessions(primaryEnvironmentId);
-  const sessions = hostedBrowserSessions(previewByThreadKey, primaryEnvironmentId);
+  const hosted = hostedBrowserSessions(previewByThreadKey, primaryEnvironmentId);
+  const hibernated = useHibernatedTabIds(
+    hosted.map((session) => ({
+      runtimeTabId: session.runtimeTabId,
+      pinned: session.pictureInPicture || session.snapshot.runtime === "server",
+    })),
+  );
+  const sessions = hosted.filter((session) => !hibernated.has(session.runtimeTabId));
 
   if (!isElectron) return null;
   return (

@@ -2770,24 +2770,28 @@ function OpenCommandPaletteDialog(props: {
     workspaceFolderSubmitting.current = true;
     setWorkspaceFolderPending(true);
     setWorkspaceFolderError(null);
-    try {
-      const result = await moveWorkspace({
-        environmentId: workspaceFolder.thread.environmentId,
-        input: {
-          threadId: workspaceFolder.thread.threadId,
-          target: { type: workspaceFolder.mode, path },
-        },
-      });
-      if (result._tag === "Failure") {
-        setWorkspaceFolderError(
-          thrownErrorMessage(squashAtomCommandFailure(result), m) ??
-            gt("Could not change the workspace."),
-        );
-      } else setOpen(false);
-    } finally {
+    // React Compiler does not support try/finally, so settle on both paths by hand.
+    const settle = () => {
       workspaceFolderSubmitting.current = false;
       setWorkspaceFolderPending(false);
-    }
+    };
+    const result = await moveWorkspace({
+      environmentId: workspaceFolder.thread.environmentId,
+      input: {
+        threadId: workspaceFolder.thread.threadId,
+        target: { type: workspaceFolder.mode, path },
+      },
+    }).catch((cause: unknown) => {
+      settle();
+      throw cause;
+    });
+    settle();
+    if (result._tag === "Failure") {
+      setWorkspaceFolderError(
+        thrownErrorMessage(squashAtomCommandFailure(result), m) ??
+          gt("Could not change the workspace."),
+      );
+    } else setOpen(false);
   }
 
   function isPrimaryModifierPressed(event: KeyboardEvent<HTMLInputElement>): boolean {

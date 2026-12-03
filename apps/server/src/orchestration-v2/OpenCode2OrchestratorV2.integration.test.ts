@@ -1,3 +1,5 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off - Rules name each thread by a synchronous hash.
+import * as NodeCrypto from "node:crypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
@@ -61,9 +63,16 @@ const event = (type: string, data: Record<string, unknown>): ProviderReplayEntry
 const labelled = (entry: ProviderReplayEntry, label: string): ProviderReplayEntry =>
   entry.type === "runtime_exit" ? entry : { ...entry, label };
 /** MCP rules are last-match-wins; allow this thread after denying all T3 servers. */
-const mcpRules = (name: string) => [
+const mcpRules = (name: string, userEffect: "allow" | "ask" = "allow") => [
   { action: "t3-code-*", resource: "*", effect: "deny" },
   { action: `t3-code-thread_${name}_*`, resource: "*", effect: "allow" },
+  // A thread's user servers are named u-<hash of the thread id>-…, hidden from every other thread.
+  { action: "u-*", resource: "*", effect: "deny" },
+  {
+    action: `u-${NodeCrypto.createHash("sha256").update(`thread:${name}`).digest("hex").slice(0, 8)}-*`,
+    resource: "*",
+    effect: userEffect,
+  },
 ];
 const FULL_ACCESS = [{ action: "*", resource: "*", effect: "allow" }];
 
@@ -114,7 +123,7 @@ const autoEditRules = (name: string) => [
   { action: "edit", resource: "*", effect: "allow" },
   { action: "external_directory", resource: "*", effect: "ask" },
   ...BUILD_PATHS,
-  ...mcpRules(name),
+  ...mcpRules(name, "ask"),
 ];
 
 const planRules = (name: string) => [

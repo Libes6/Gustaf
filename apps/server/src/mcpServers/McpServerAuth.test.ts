@@ -19,6 +19,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as HttpRouter from "effect/http/HttpRouter";
 
+import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { base64UrlEncode } from "../auth/utils.ts";
 import * as ServerConfig from "../config.ts";
@@ -122,6 +123,8 @@ const jamSettings = decodeSettings({
   mcpServers: { jam: { enabled: true, transport: { type: "http", url: serverUrl } } },
 });
 
+const keptSecrets: Record<string, string | undefined> = { "jam-client": "kept-secret" };
+
 const setup = ({
   settingsLayer = ServerSettings.layerTest(jamSettings).pipe(Layer.orDie),
   onRemove = () => Effect.void,
@@ -140,6 +143,12 @@ const setup = ({
   const layer = McpServerAuth.layer.pipe(
     Layer.provide([
       settingsLayer,
+      Layer.succeed(SecretResolver.SecretResolver, {
+        label: (provider) => Effect.succeed(provider),
+        read: (references) =>
+          Effect.succeed(references.map(({ reference }) => keptSecrets[reference])),
+        invalidate: () => Effect.void,
+      }),
       Layer.mock(ServerSecretStore.ServerSecretStore)({
         directory: "/secrets",
         get: (name) =>
@@ -171,6 +180,62 @@ const setup = ({
   );
   return { secrets, fake, layer };
 };
+
+it.effect.each([
+  { name: "a public client", oauth: { clientId: "mine" }, secret: undefined },
+  { name: "a client secret", oauth: { clientId: "mine", clientSecret: "typed" }, secret: "typed" },
+  {
+    name: "a client secret kept elsewhere",
+    oauth: { clientId: "mine", clientSecret: { provider: "vault", reference: "jam-client" } },
+    secret: "kept-secret",
+  },
+])(
+  "signs in with the OAuth client the user registered, $name, without registering one",
+  (input) => {
+    const { fake, layer } = setup({
+      settingsLayer: ServerSettings.layerTest(
+        decodeSettings({
+          mcpServers: {
+            jam: {
+              enabled: true,
+              transport: { type: "http", url: serverUrl, oauth: input.oauth },
+            },
+          },
+        }),
+      ).pipe(Layer.orDie),
+    });
+    return Effect.gen(function* () {
+      const auth = yield* McpServerAuth.McpServerAuth;
+      const started = yield* auth.signIn({ id });
+      assert.strictEqual(new URL(started.authUrl).searchParams.get("client_id"), "mine");
+      assert.notInclude(fake.calls, "POST https://auth.jam.test/register");
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect("refuses to sign in with an OAuth client secret that reads as empty", () => {
+  const { layer } = setup({
+    settingsLayer: ServerSettings.layerTest(
+      decodeSettings({
+        mcpServers: {
+          jam: {
+            enabled: true,
+            transport: {
+              type: "http",
+              url: serverUrl,
+              oauth: { clientId: "mine", clientSecret: { provider: "vault", reference: "gone" } },
+            },
+          },
+        },
+      }),
+    ).pipe(Layer.orDie),
+  });
+  return Effect.gen(function* () {
+    const auth = yield* McpServerAuth.McpServerAuth;
+    const error = yield* auth.signIn({ id }).pipe(Effect.flip);
+    assert.include(error.message, "client secret");
+  }).pipe(Effect.provide(layer));
+});
 
 it.effect.each([undefined, "100.64.0.7"])(
   "signs in through discovered metadata with PKCE and refreshes before expiry (host %s)",

@@ -73,7 +73,7 @@ type SecretFieldsMapper = (
 type ProviderEnvironment = NonNullable<ProviderInstanceConfig["environment"]>;
 
 /** The secret store entry for one MCP server's env variable or header; it moves with neither. */
-const mcpServerSecretName = (id: string, slot: "env" | "headers", key: string) =>
+const mcpServerSecretName = (id: string, slot: "env" | "headers" | "oauth", key: string) =>
   `mcp-server-${encode(id)}-${slot}-${encode(key)}`;
 
 /**
@@ -103,7 +103,21 @@ function mapMcpServerSecretValues(
         transport:
           server.transport.type === "stdio"
             ? { ...server.transport, env: mapRecord(id, "env", server.transport.env) }
-            : { ...server.transport, headers: mapRecord(id, "headers", server.transport.headers) },
+            : {
+                ...server.transport,
+                headers: mapRecord(id, "headers", server.transport.headers),
+                ...(server.transport.oauth?.clientSecret === undefined
+                  ? {}
+                  : {
+                      oauth: {
+                        ...server.transport.oauth,
+                        clientSecret: map(
+                          server.transport.oauth.clientSecret,
+                          mcpServerSecretName(id, "oauth", "clientSecret"),
+                        ),
+                      },
+                    }),
+              },
       },
     ]),
   ) as ServerSettings["mcpServers"];

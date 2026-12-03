@@ -101,6 +101,12 @@ import {
   subagentThreadTitle,
 } from "@t3tools/provider-core/server/subagentProjection";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import {
+  USER_MCP_PERMISSION,
+  userMcpConfigKey,
+  userMcpPrefix,
+  userMcpServerName,
+} from "../userMcp.ts";
 import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
 import { OPENCODE_PROVIDER, openCodePermissionRequestKind } from "../adapter.ts";
 import {
@@ -120,7 +126,6 @@ const NativeGoal = Schema.NullOr(
   }),
 );
 const decodeGoal = Schema.decodeUnknownEffect(NativeGoal);
-const encodeUnknownJsonString = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 const NativeTodoList = Schema.Struct({
   todos: Schema.Array(
@@ -448,27 +453,6 @@ export const t3McpServerName = Effect.fn("t3McpServerName")(function* (threadId:
   return `t3-code-${Hex.encode(digest).slice(0, 16)}`;
 });
 
-const userMcpPrefix = Effect.fn("OpenCode2Adapter.userMcpPrefix")(function* (threadId: string) {
-  const crypto = yield* Digest.Digest;
-  const digest = yield* crypto
-    .digest(Digest.sha256, new TextEncoder().encode(threadId))
-    .pipe(Effect.orDie);
-  return `u-${Hex.encode(digest).slice(0, 8)}-`;
-});
-
-const userMcpServerName = Effect.fn("OpenCode2Adapter.userMcpServerName")(function* (
-  threadId: string,
-  id: string,
-) {
-  const prefix = yield* userMcpPrefix(threadId);
-  const crypto = yield* Digest.Digest;
-  const digest = yield* crypto
-    .digest(Digest.sha256, new TextEncoder().encode(id))
-    .pipe(Effect.orDie);
-  // Reserve 40 characters for the separator and tool name; hash before truncating the readable id.
-  return `${prefix}${Hex.encode(digest).slice(0, 8)}-${id.replaceAll(/[^a-zA-Z0-9_-]/g, "_").slice(0, 4)}`;
-});
-
 // Last match wins: deny all threads' T3 servers, then allow only this thread's.
 const mcpRules = (mcpServerName: string | null): ReadonlyArray<Rule> =>
   mcpServerName === null
@@ -476,6 +460,15 @@ const mcpRules = (mcpServerName: string | null): ReadonlyArray<Rule> =>
     : [
         { action: "t3-code-*", resource: "*", effect: "deny" },
         { action: `${mcpServerName}_*`, resource: "*", effect: "allow" },
+      ];
+
+// Last match wins: deny every thread's user servers, then give this thread's the policy's default.
+const userMcpRules = (policy: RulesPolicy, userPrefix: string | null): ReadonlyArray<Rule> =>
+  userPrefix === null
+    ? []
+    : [
+        rule(USER_MCP_PERMISSION, "deny"),
+        rule(`${userPrefix}*`, policy.runtimeMode === "full-access" ? "allow" : "ask"),
       ];
 
 const sessionRules = (
@@ -506,6 +499,7 @@ const sessionRules = (
   ...(policy.interactionMode === "plan" ? [rule("edit", "deny")] : []),
   ...paths,
   ...mcpRules(mcpServerName),
+  ...userMcpRules(policy, userPrefix),
 ];
 
 const sameRules = (left: ReadonlyArray<Rule> | undefined, right: ReadonlyArray<Rule>) =>
@@ -937,6 +931,11 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
     };
     const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event, Cause.Done>();
     const threads = new Map<string, ThreadState>();
+    // MCP servers whose removal failed. OpenCode shares them with the directory's other sessions,
+    // so a later turn or the stop retries until they are gone.
+    const strandedMcp = new Map<string, { readonly name: string; readonly directory: string }>();
+    const strandedMcpKey = (mcp: { readonly name: string; readonly directory: string }) =>
+      `${mcp.directory}\0${mcp.name}`;
     const childOwners = new Map<string, ThreadState>();
     const announced = new Map<string, EventOf<"session.created">["data"]>();
     const strays = new Map<string, ThreadState>();
@@ -3980,6 +3979,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       yield* Scope.close(previous, Exit.void);
       // A restarted server forgot T3's MCP servers; the next turn adds them again.
       // The gap may have started a pending prompt unseen, so none may set a later wake's boundary.
+      strandedMcp.clear();
       for (const state of threads.values()) {
         state.mcp = undefined;
         state.goalFresh = false;
@@ -4460,11 +4460,21 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
     const removeMcp = (mcp: { readonly name: string; readonly directory: string }) =>
       Effect.suspend(() =>
         client.mcp.remove({ server: mcp.name, location: { directory: mcp.directory } }),
-      ).pipe(Effect.timeout("5 seconds"), Effect.ignore({ log: true }));
+      ).pipe(
+        Effect.timeout("5 seconds"),
+        Effect.tap(() => Effect.sync(() => strandedMcp.delete(strandedMcpKey(mcp)))),
+        Effect.catch((error) =>
+          Effect.sync(() => strandedMcp.set(strandedMcpKey(mcp), mcp)).pipe(
+            Effect.andThen(
+              Effect.logWarning("Could not remove an MCP server from OpenCode.", error),
+            ),
+          ),
+        ),
+      );
 
     yield* Effect.addFinalizer(() =>
       Effect.forEach(
-        [...threads.values()].flatMap((state) => state.mcp ?? []),
+        [...[...threads.values()].flatMap((state) => state.mcp ?? []), ...strandedMcp.values()],
         removeMcp,
         { concurrency: 8, discard: true },
       ),
@@ -4478,7 +4488,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       const mcpSession = yield* mcpSessions.read(turnInput.threadId);
       const directory = turnInput.runtimePolicy.cwd ?? host.paths.cwd;
       const name = yield* mcpServerNameFor(turnInput.threadId);
-      // User MCP injection is local 2.x only; external servers and the separate 1.x adapter are out of scope.
+      // User servers go only to a local OpenCode: an external server would receive local secrets.
       const wanted: Array<{
         readonly name: string;
         readonly directory: string;
@@ -4517,9 +4527,15 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
               Effect.provideService(Digest.Digest, crypto),
             ),
             directory,
-            key: encodeUnknownJsonString(server),
+            key: yield* userMcpConfigKey(server).pipe(Effect.provideService(Digest.Digest, crypto)),
             config,
           });
+        }
+      }
+      // Servers a failed removal left behind are retried one turn later, not in the same turn.
+      for (const entry of Array.from(strandedMcp.values())) {
+        if (!wanted.some((next) => strandedMcpKey(next) === strandedMcpKey(entry))) {
+          yield* removeMcp(entry);
         }
       }
       for (const previous of state.mcp ?? []) {
@@ -4571,6 +4587,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
             previous.directory === entry.directory &&
             previous.key === entry.key,
         );
+        if (available) strandedMcp.delete(strandedMcpKey(entry));
         if (available || registered) {
           added.push({ name: entry.name, directory: entry.directory, key: entry.key });
         }

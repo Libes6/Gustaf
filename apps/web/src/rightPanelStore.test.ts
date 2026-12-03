@@ -79,13 +79,22 @@ describe("rightPanelStore", () => {
     ).toEqual(["device", "diff", pr.id]);
   });
 
-  it("reopens the active tab first after a bulk close", () => {
+  it.each(["all", "selected"])("reopens the active tab first after closing %s tabs", (mode) => {
     const store = useRightPanelStore.getState();
     store.open(refA, "files");
     store.open(refA, "diff");
     store.open(refA, "device");
     store.activateSurface(refA, "diff");
-    store.closeAllSurfaces(refA);
+    if (mode === "selected") {
+      store.openBrowser(refA, "tab-a");
+      store.activateSurface(refA, "diff");
+      store.closeSurfaces(refA, ["files", "diff", "device"]);
+      expect(
+        selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, refA)?.id,
+      ).toBe("browser:tab-a");
+    } else {
+      store.closeAllSurfaces(refA);
+    }
 
     expect(
       useClosedViewStore
@@ -201,7 +210,7 @@ describe("rightPanelStore", () => {
     ).toHaveLength(0);
   });
 
-  it.each(["one", "all", "others", "right"])(
+  it.each(["one", "selected", "all", "others", "right"])(
     "keeps device tabs dismissed across reload after closing %s",
     (mode) => {
       const store = useRightPanelStore.getState();
@@ -214,6 +223,7 @@ describe("rightPanelStore", () => {
       store.open(refA, "files");
       store.openDevice(refA, target);
       if (mode === "one") store.closeSurface(refA, "device:nucbox:emulator-5580");
+      if (mode === "selected") store.closeSurfaces(refA, ["files", "device:nucbox:emulator-5580"]);
       if (mode === "all") store.closeAllSurfaces(refA);
       if (mode === "others") store.closeOtherSurfaces(refA, "files");
       if (mode === "right") store.closeSurfacesToRight(refA, "files");
@@ -1314,6 +1324,50 @@ describe("rightPanelStore", () => {
     );
   });
 
+  it("closes selected surfaces and updates active fallback and panel open state", () => {
+    const store = useRightPanelStore.getState();
+    store.open(refA, "files");
+    store.open(refA, "diff");
+    store.openBrowser(refA, "tab-a");
+    store.openTerminal(refA, "term-1");
+    store.activateSurface(refA, "diff");
+
+    store.closeSurfaces(refA, []);
+    store.closeSurfaces(refA, ["missing"]);
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA),
+    ).toMatchObject({
+      isOpen: true,
+      activeSurfaceId: "diff",
+    });
+
+    store.closeSurfaces(refA, ["files"]);
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA),
+    ).toMatchObject({
+      isOpen: true,
+      activeSurfaceId: "diff",
+    });
+
+    store.closeSurfaces(refA, ["diff", "browser:tab-a", "terminal:term-1"]);
+    expect(selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA)).toEqual({
+      isOpen: false,
+      activeSurfaceId: null,
+      surfaces: [],
+    });
+
+    store.open(refA, "files");
+    store.open(refA, "diff");
+    store.openTerminal(refA, "term-1");
+    store.closeSurfaces(refA, ["diff", "terminal:term-1"]);
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA),
+    ).toMatchObject({
+      isOpen: true,
+      activeSurfaceId: "files",
+    });
+  });
+
   it("closing surfaces to the right activates the selected surface when active was removed", () => {
     useRightPanelStore.getState().openBrowser(refA, "tab-a");
     useRightPanelStore.getState().openFile(refA, "src/index.ts");
@@ -1391,6 +1445,13 @@ describe("rightPanelStore", () => {
 
     store.reconcileBrowserSurfaces(refA, ["tab-a", "tab-b"]);
     expect(surfaceIds()).toEqual(["browser:tab-a", "terminal:term-1", "diff", "browser:tab-b"]);
+    store.moveSurfaces(refA, ["terminal:term-1", "diff"], "browser:tab-b");
+    expect(surfaceIds()).toEqual(["browser:tab-a", "browser:tab-b", "terminal:term-1", "diff"]);
+    store.moveSurfaces(refA, ["diff", "terminal:term-1"], "browser:tab-a");
+    expect(surfaceIds()).toEqual(["terminal:term-1", "diff", "browser:tab-a", "browser:tab-b"]);
+    store.moveSurfaces(refA, ["terminal:term-1", "diff"], "diff");
+    store.moveSurfaces(refA, ["terminal:term-1", "diff"], "missing");
+    expect(surfaceIds()).toEqual(["terminal:term-1", "diff", "browser:tab-a", "browser:tab-b"]);
     expect(store.getUserActionRevision(refA)).toBe(revision);
   });
 });
