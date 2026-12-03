@@ -4,11 +4,13 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as OpenCodeServerLedger from "./OpenCodeServerLedger.ts";
 import { assert, describe, it } from "@effect/vitest";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import type { OpencodeClient, ToolPart } from "@opencode-ai/sdk/v2";
 import { toolOutputImages } from "@t3tools/shared/toolOutput";
 import {
   CheckpointId,
+  EnvironmentId,
   NodeId,
   ProjectId,
   ProviderInstanceId,
@@ -45,6 +47,7 @@ import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import type { McpUserServer } from "@t3tools/provider-core/server/mcpSession";
 
 import {
   advanceOpenCodePromptAdmission,
@@ -57,6 +60,7 @@ import {
   OPENCODE_PROVIDER,
   reconcileOpenCodePromptAdmissionStatus,
 } from "./adapter.ts";
+import { USER_MCP_PERMISSION, userMcpPrefix, userMcpServerName } from "./userMcp.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
 const encodeUnknownJson = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
@@ -186,6 +190,9 @@ function trackProviderTurns(
   return { events, awaitTurns, awaitLatestTurn };
 }
 
+const openCodeUserMcpPrefix = (threadId: string) =>
+  userMcpPrefix(threadId).pipe(Effect.provide(NodeCrypto.layer));
+
 const makeOpenCodeRuntimeHarness = Effect.fn("makeOpenCodeRuntimeHarness")(function* (
   suffix: string,
   nativeSessionId: string,
@@ -215,6 +222,7 @@ const makeOpenCodeRuntimeHarness = Effect.fn("makeOpenCodeRuntimeHarness")(funct
     settings: OPEN_CODE_TEST_SETTINGS,
     environment: {},
   }).pipe(
+    Effect.provide(NodeCrypto.layer),
     Effect.provideService(OpenCodeRuntime.OpenCodeRuntime, {
       connectToOpenCodeServer: () =>
         Effect.succeed({
@@ -715,6 +723,7 @@ describe("OpenCodeAdapterV2", () => {
       const updates: Array<{ sessionID: string; permission: unknown }> = [];
       const fullAccess = runtimePolicy("full-access", { cwd: "/workspace" });
       const supervised = runtimePolicy("approval-required", { cwd: "/workspace" });
+      const prefix = yield* openCodeUserMcpPrefix("thread-opencode-policy-change");
       const harness = yield* makeOpenCodeRuntimeHarness("policy-change", "root", {
         event: { subscribe: async () => ({ stream: asyncEventStream().stream }) },
         session: {
@@ -728,7 +737,7 @@ describe("OpenCodeAdapterV2", () => {
           get: async () => ({
             data: {
               id: "root",
-              permission: openCodePermissionRules(fullAccess),
+              permission: openCodePermissionRules(fullAccess, prefix),
               time: { created: 1, updated: 1 },
             },
           }),
@@ -753,12 +762,12 @@ describe("OpenCodeAdapterV2", () => {
         runtimePolicy: supervised,
       });
       assert.deepStrictEqual(updates, [
-        { sessionID: "root", permission: openCodePermissionRules(supervised) },
+        { sessionID: "root", permission: openCodePermissionRules(supervised, prefix) },
       ]);
 
       yield* harness.startTurn("hello", harness.providerThread, fullAccess);
       assert.deepStrictEqual(updates.slice(1), [
-        { sessionID: "root", permission: openCodePermissionRules(fullAccess) },
+        { sessionID: "root", permission: openCodePermissionRules(fullAccess, prefix) },
       ]);
     }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),
   );
@@ -776,8 +785,9 @@ describe("OpenCodeAdapterV2", () => {
       const root = "ses_root";
       const child = "ses_child";
       const taskDeny = { permission: "task", pattern: "*", action: "deny" as const };
+      const prefix = yield* openCodeUserMcpPrefix("thread-opencode-child-policy-change");
       const nativePermissions = new Map<string, (typeof updates)[number]["permission"]>([
-        [root, openCodePermissionRules(fullAccess)],
+        [root, openCodePermissionRules(fullAccess, prefix)],
         [child, [taskDeny]],
       ]);
       let failNextChildUpdate = false;
@@ -841,7 +851,10 @@ describe("OpenCodeAdapterV2", () => {
       assert.equal(childUpdates().length, 2);
       assert.equal(permissionAction(childRules, "bash"), "ask");
       assert.equal(permissionAction(childRules, "task"), "deny");
-      assert.deepStrictEqual(childRules, openCodeChildPermissionRules(supervised, [taskDeny]));
+      assert.deepStrictEqual(
+        childRules,
+        openCodeChildPermissionRules(supervised, [taskDeny], undefined, prefix),
+      );
 
       yield* harness.runtime.resumeThread({
         providerThread: harness.providerThread,
@@ -3840,6 +3853,7 @@ describe("OpenCodeAdapterV2", () => {
         settings: OPEN_CODE_TEST_SETTINGS,
         environment: {},
       }).pipe(
+        Effect.provide(NodeCrypto.layer),
         Effect.provideService(OpenCodeRuntime.OpenCodeRuntime, {
           connectToOpenCodeServer: () =>
             Effect.succeed({ url: "http://test.invalid", external: true }),
@@ -4420,6 +4434,237 @@ describe("OpenCodeAdapterV2", () => {
       ),
   );
 
+  describe("user MCP servers", () => {
+    const userMcpThreadId = ThreadId.make("thread-opencode-user-mcp");
+    const instanceId = ProviderInstanceId.make("opencode-user-mcp");
+    const withCrypto = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      effect.pipe(Effect.provide(NodeCrypto.layer));
+    const userServers: ReadonlyArray<McpUserServer> = [
+      {
+        type: "stdio",
+        id: "files",
+        command: "node",
+        args: ["server.js"],
+        env: { SERVER_TOKEN: "stdio-secret" },
+        cwd: "/workspace",
+      },
+      {
+        type: "stdio",
+        id: "elsewhere",
+        command: "node",
+        args: ["other.js"],
+        env: {},
+        cwd: "/somewhere-else",
+      },
+      {
+        type: "http",
+        id: "docs",
+        url: "https://mcp.example.test/mcp",
+        headers: { Authorization: "Bearer http-secret" },
+      },
+    ];
+
+    const setMcpSession = Effect.fnUntraced(function* (servers: ReadonlyArray<McpUserServer>) {
+      const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+      yield* mcpSessions.set({
+        environmentId: EnvironmentId.make("environment-opencode-user-mcp"),
+        threadId: userMcpThreadId,
+        providerSessionId: "mcp:opencode-user-mcp",
+        providerInstanceId: instanceId,
+        endpoint: "http://127.0.0.1:3773/mcp",
+        authorizationHeader: "Bearer thread-credential",
+        browserToolsAvailable: false,
+        ...(servers.length === 0 ? {} : { userServers: servers }),
+      });
+    });
+
+    const makeAdapter = (options: {
+      readonly external: boolean;
+      readonly add?: (input: { name: string; config: unknown }) => void;
+      readonly disconnect?: (input: { name: string; directory?: string }) => Promise<void>;
+      readonly created?: Array<unknown>;
+    }) => {
+      const events = asyncEventStream();
+      const client = {
+        event: {
+          subscribe: async (_input: unknown, request: { signal?: AbortSignal }) => {
+            request.signal?.addEventListener("abort", () => events.close(), { once: true });
+            return { stream: events.stream };
+          },
+        },
+        session: {
+          create: async (input: { permission: unknown }) => {
+            options.created?.push(input.permission);
+            return { data: { id: "native-user-mcp", time: { created: 1, updated: 1 } } };
+          },
+        },
+        mcp: {
+          add: async (input: { name: string; config: unknown }) => {
+            options.add?.(input);
+            return { data: {} };
+          },
+          disconnect: async (input: { name: string; directory?: string }) => {
+            await options.disconnect?.(input);
+            return { data: true };
+          },
+        },
+      };
+      return makeOpenCodeAdapterV2({
+        instanceId,
+        settings: OPEN_CODE_TEST_SETTINGS,
+        environment: {},
+      }).pipe(
+        Effect.provide(NodeCrypto.layer),
+        Effect.provideService(OpenCodeRuntime.OpenCodeRuntime, {
+          connectToOpenCodeServer: () =>
+            Effect.succeed({
+              url: "http://test.invalid",
+              version: "1.14.19",
+              external: options.external,
+              exitCode: options.external ? null : Effect.never,
+            }),
+          createOpenCodeSdkClient: () => client,
+        } as unknown as OpenCodeRuntime.OpenCodeRuntime["Service"]),
+        Effect.provideService(ProviderHost.ProviderHost, {
+          paths: { cwd: "/workspace" },
+          resolveAttachmentPath: () => null,
+          compatibility: () => Effect.undefined,
+        } as unknown as ProviderHost.ProviderHost["Service"]),
+      );
+    };
+
+    const openSession = (adapter: Effect.Success<ReturnType<typeof makeAdapter>>) =>
+      adapter.openSession({
+        threadId: userMcpThreadId,
+        providerSessionId: ProviderSessionId.make("session-opencode-user-mcp"),
+        modelSelection: { instanceId, model: "anthropic/claude-sonnet", options: [] },
+        runtimePolicy: runtimePolicy("full-access", { cwd: "/workspace" }),
+      });
+
+    it.effect(
+      "registers a local OpenCode's user servers under per-thread names and disconnects them on close",
+      () =>
+        Effect.gen(function* () {
+          yield* setMcpSession(userServers);
+          const added: Array<{ name: string; config: unknown }> = [];
+          const disconnected: Array<string> = [];
+          const adapter = yield* makeAdapter({
+            external: false,
+            add: (input) => added.push(input),
+            disconnect: async (input) => {
+              disconnected.push(input.name);
+            },
+          });
+          yield* Effect.scoped(openSession(adapter));
+          const files = yield* withCrypto(userMcpServerName(userMcpThreadId, "files"));
+          const docs = yield* withCrypto(userMcpServerName(userMcpThreadId, "docs"));
+          assert.deepStrictEqual(
+            added.map((entry) => entry.name),
+            ["t3-code", files, docs],
+          );
+          assert.deepStrictEqual(added[1]?.config, {
+            type: "local",
+            command: ["node", "server.js"],
+            environment: { SERVER_TOKEN: "stdio-secret" },
+          });
+          assert.deepStrictEqual(added[2]?.config, {
+            type: "remote",
+            url: "https://mcp.example.test/mcp",
+            headers: { Authorization: "Bearer http-secret" },
+            oauth: false,
+          });
+          assert.sameMembers(disconnected, [files, docs]);
+        }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),
+    );
+
+    it.effect("never sends user servers or their secrets to an external OpenCode", () =>
+      Effect.gen(function* () {
+        yield* setMcpSession(userServers);
+        const added: Array<string> = [];
+        const disconnected: Array<string> = [];
+        const adapter = yield* makeAdapter({
+          external: true,
+          add: (input) => added.push(input.name),
+          disconnect: async (input) => {
+            disconnected.push(input.name);
+          },
+        });
+        yield* Effect.scoped(openSession(adapter));
+        assert.deepStrictEqual(added, []);
+        assert.deepStrictEqual(disconnected, []);
+      }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),
+    );
+
+    it.effect("hides other threads' user servers from the thread's session", () =>
+      Effect.gen(function* () {
+        yield* setMcpSession(userServers);
+        const created: Array<unknown> = [];
+        const adapter = yield* makeAdapter({ external: false, created });
+        const session = yield* openSession(adapter);
+        yield* session.ensureThread({
+          threadId: userMcpThreadId,
+          modelSelection: { instanceId, model: "anthropic/claude-sonnet", options: [] },
+          runtimePolicy: runtimePolicy("full-access", { cwd: "/workspace" }),
+        });
+        const prefix = yield* withCrypto(userMcpPrefix(userMcpThreadId));
+        const rules = created[0] as ReturnType<typeof openCodePermissionRules>;
+        assert.deepStrictEqual(rules.slice(-2), [
+          { permission: USER_MCP_PERMISSION, pattern: "*", action: "deny" },
+          { permission: `${prefix}*`, pattern: "*", action: "allow" },
+        ]);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer)),
+      ),
+    );
+
+    it.effect("retries a failed disconnect when the next session opens", () =>
+      Effect.gen(function* () {
+        yield* setMcpSession(userServers.slice(0, 1));
+        const files = yield* withCrypto(userMcpServerName(userMcpThreadId, "files"));
+        const disconnects: Array<string> = [];
+        let failing = true;
+        const adapter = yield* makeAdapter({
+          external: false,
+          disconnect: async (input) => {
+            disconnects.push(input.name);
+            if (failing) throw new Error("OpenCode unavailable");
+          },
+        });
+        yield* Effect.scoped(openSession(adapter));
+        assert.deepStrictEqual(disconnects, [files]);
+        // The thread turned the server off, so the next session no longer wants it.
+        yield* setMcpSession([]);
+        failing = false;
+        yield* Effect.scoped(openSession(adapter));
+        assert.deepStrictEqual(disconnects, [files, files]);
+        yield* Effect.scoped(openSession(adapter));
+        assert.deepStrictEqual(disconnects, [files, files]);
+      }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),
+    );
+
+    it.effect("keeps a re-registered server when the older session closes later", () =>
+      Effect.gen(function* () {
+        yield* setMcpSession(userServers.slice(0, 1));
+        const disconnects: Array<string> = [];
+        const adapter = yield* makeAdapter({
+          external: false,
+          disconnect: async (input) => {
+            disconnects.push(input.name);
+          },
+        });
+        const older = yield* Scope.make();
+        const newer = yield* Scope.make();
+        yield* openSession(adapter).pipe(Effect.provideService(Scope.Scope, older));
+        yield* openSession(adapter).pipe(Effect.provideService(Scope.Scope, newer));
+        yield* Scope.close(older, Exit.void);
+        assert.deepStrictEqual(disconnects, []);
+        yield* Scope.close(newer, Exit.void);
+        assert.lengthOf(disconnects, 1);
+      }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),
+    );
+  });
+
   it.effect("interrupts an initial prompt while its SDK request is pending", () =>
     Effect.gen(function* () {
       const nativeEvents = asyncEventStream();
@@ -4470,6 +4715,7 @@ describe("OpenCodeAdapterV2", () => {
         settings: OPEN_CODE_TEST_SETTINGS,
         environment: {},
       }).pipe(
+        Effect.provide(NodeCrypto.layer),
         Effect.provideService(OpenCodeRuntime.OpenCodeRuntime, {
           connectToOpenCodeServer: () =>
             Effect.succeed({ url: "http://test.invalid", external: true }),
@@ -4977,7 +5223,10 @@ describe("OpenCodeAdapterV2", () => {
         instanceId,
         settings: OPENCODE_TEST_SETTINGS,
         environment: {},
-      }).pipe(Effect.provideService(OpenCodeRuntime.OpenCodeRuntime, runtime));
+      }).pipe(
+        Effect.provide(NodeCrypto.layer),
+        Effect.provideService(OpenCodeRuntime.OpenCodeRuntime, runtime),
+      );
       const session = yield* adapter.openSession({
         threadId,
         providerSessionId: ProviderSessionId.make("provider-session-opencode-adopt"),
@@ -5345,7 +5594,7 @@ it.live.each([true, false])("opens an authenticated OpenCode session (external=%
         ...(external ? { serverPassword: password } : {}),
       }),
       environment: { OPENCODE_SERVER_PASSWORD: "environment-password" },
-    }).pipe(Effect.provide(runtimeLayer));
+    }).pipe(Effect.provide([NodeCrypto.layer, runtimeLayer]));
     const session = yield* adapter.openSession({
       threadId: ThreadId.make("thread-opencode-auth"),
       providerSessionId: ProviderSessionId.make("session-opencode-auth"),
