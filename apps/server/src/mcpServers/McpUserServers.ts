@@ -8,9 +8,11 @@ import {
   type SecretReference,
   type ServerSettings as ServerSettingsValue,
   type SettingsSecretValue,
+  type ThreadToolOverrides,
 } from "@t3tools/contracts";
 import type { McpUserServer, NativeMcpSources } from "@t3tools/provider-core/server/mcpSession";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
+import { effectiveMcpServerEnabled } from "@t3tools/shared/agentTools";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as Context from "effect/Context";
@@ -69,6 +71,8 @@ export class McpUserServers extends Context.Service<
       readonly unusable?: ReadonlyMap<McpServerId, string>;
       /** Set for agents that honor `disabledTools`; others are never sent it. */
       readonly filtersTools?: boolean;
+      /** The thread's own switches, which win over settings and project overrides. */
+      readonly toolOverrides?: ThreadToolOverrides;
     }) => Effect.Effect<{
       readonly servers: ReadonlyArray<ResolvedMcpServer>;
       readonly skipped: ReadonlyArray<SkippedMcpServer>;
@@ -87,11 +91,13 @@ export class McpUserServers extends Context.Service<
       readonly driver: ProviderDriverKind;
       readonly unusable?: ReadonlyMap<McpServerId, string>;
       readonly filtersTools?: boolean;
+      readonly toolOverrides?: ThreadToolOverrides;
     }) => Effect.Effect<string>;
     /** Whether at least one enabled Code Mode server applies to this project and provider. */
     readonly hasCodeModeServers?: (input: {
       readonly projectId: ProjectId;
       readonly driver: ProviderDriverKind;
+      readonly toolOverrides?: ThreadToolOverrides;
     }) => Effect.Effect<boolean>;
     /** One server as a session would get it, or why it cannot start. */
     readonly resolveServer: (input: {
@@ -278,12 +284,22 @@ const make = Effect.gen(function* () {
 
   const enabledFor = (
     current: Pick<ServerSettingsValue, "mcpServers" | "projectSettingsOverrides">,
-    input: { readonly projectId: ProjectId; readonly driver: ProviderDriverKind },
+    input: {
+      readonly projectId: ProjectId;
+      readonly driver: ProviderDriverKind;
+      readonly toolOverrides?: ThreadToolOverrides;
+    },
   ) => {
     const overrides = current.projectSettingsOverrides[input.projectId]?.mcpServers;
     const localDenied = ManagedPolicy.deniedBy(policy, "localMcpServers") !== undefined;
     return (Object.entries(current.mcpServers) as Array<[McpServerId, McpServerConfig]>)
-      .filter(([id, server]) => overrides?.[id]?.enabled ?? server.enabled)
+      .filter(([id, server]) =>
+        effectiveMcpServerEnabled(
+          overrides?.[id]?.enabled ?? server.enabled,
+          id,
+          input.toolOverrides,
+        ),
+      )
       .filter(([, server]) => server.providers?.includes(input.driver) ?? true)
       .filter(([, server]) => !(localDenied && server.transport.type === "stdio"));
   };
@@ -295,6 +311,7 @@ const make = Effect.gen(function* () {
     readonly native?: NativeMcpSources;
     readonly unusable?: ReadonlyMap<McpServerId, string>;
     readonly filtersTools?: boolean;
+    readonly toolOverrides?: ThreadToolOverrides;
   }) {
     const none = {
       servers: [],
@@ -435,6 +452,7 @@ const make = Effect.gen(function* () {
     readonly driver: ProviderDriverKind;
     readonly unusable?: ReadonlyMap<McpServerId, string>;
     readonly filtersTools?: boolean;
+    readonly toolOverrides?: ThreadToolOverrides;
   }) {
     const current = yield* settings.getSettings.pipe(Effect.option);
     if (Option.isNone(current)) return keyOf(null);
@@ -460,6 +478,7 @@ const make = Effect.gen(function* () {
   const hasCodeModeServers = Effect.fn("McpUserServers.hasCodeModeServers")(function* (input: {
     readonly projectId: ProjectId;
     readonly driver: ProviderDriverKind;
+    readonly toolOverrides?: ThreadToolOverrides;
   }) {
     const current = yield* settings.getSettings.pipe(Effect.option);
     if (Option.isNone(current)) return false;
