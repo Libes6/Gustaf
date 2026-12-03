@@ -353,10 +353,15 @@ Enable servers for the whole environment or override their enabled state for a p
 Settings lists each environment's servers and lets you switch them on or off for that environment;
 use web or desktop to add or edit them.
 
-To use a server in one thread only, open the thread's details card on web or desktop and switch it on
-or off under **Tools**. A thread's switch wins over the project and **Settings → MCP**, and a server
-you leave alone keeps following them. The change applies from the thread's next turn, and the switches
-stay locked while the thread is working.
+To use a server in one thread only, open the thread's details card on web or desktop, or the thread's
+**Tools** sheet on mobile, and switch it on or off. A thread's switch wins over the project and
+**Settings → MCP**, and a server you leave alone keeps following them. Threads an agent starts keep
+their parent's switches. The change applies from the thread's next turn, and the switches stay locked
+while the thread is working.
+
+You can also ask an agent to add a server for you. It asks for each key in a private card, so the key
+never appears in the chat, and saves the server turned off. Nothing runs until you switch it on in
+**Settings → MCP**.
 
 Local servers run on the environment's machine. A server on a VPS cannot reach apps installed only
 on your Mac; add those servers to the Mac environment. Tool approvals remain each agent's own, and

@@ -5994,5 +5994,7 @@
   "cf696c383508f8a1": "The thread's tools were not changed.",
   "0d7198d20e454995": "There are no tools to switch for this thread.",
   "81a84417779a09f4": "Loading tools…",
-  "358ba3701cd596cd": "{name} MCP server"
+  "358ba3701cd596cd": "{name} MCP server",
+  "355737797a31cd02": "{count, plural, one {Added an MCP server {count} time} other {Added an MCP server {count} times}}",
+  "2db524023c752565": "{count, plural, one {Tried to add an MCP server {count} time} other {Tried to add an MCP server {count} times}}"
 }
