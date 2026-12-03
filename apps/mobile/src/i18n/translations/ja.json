@@ -5976,5 +5976,9 @@
   "ceec5143069d7e60": "スレッドをプロジェクトに移動",
   "e947446ecadc4354": "作業場所を変更できませんでした。",
   "24b1927fc2e8a7a9": "スレッドを移動",
-  "f7739980ddc64032": "このフォルダーを使用"
+  "f7739980ddc64032": "このフォルダーを使用",
+  "25e885e2cab99a48": "Plugged In",
+  "b7e7a81a33639e12": "Connect an MCP server and give your agents its tools.",
+  "b1ae4268d14f4e69": "Diet Plan",
+  "1d707b64e687d474": "Switch off an MCP server for a single thread to keep its context lean."
 }

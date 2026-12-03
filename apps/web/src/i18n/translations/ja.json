@@ -13648,5 +13648,9 @@
   "f39daf0933ffa3f9": "Could not change tools",
   "cf696c383508f8a1": "The thread's tools were not changed.",
   "358ba3701cd596cd": "{name} MCP server",
-  "11ae5cecb6eb540b": "Tools"
+  "11ae5cecb6eb540b": "Tools",
+  "25e885e2cab99a48": "Plugged In",
+  "b7e7a81a33639e12": "Connect an MCP server and give your agents its tools.",
+  "b1ae4268d14f4e69": "Diet Plan",
+  "1d707b64e687d474": "Switch off an MCP server for a single thread to keep its context lean."
 }

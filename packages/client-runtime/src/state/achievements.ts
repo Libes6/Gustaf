@@ -119,6 +119,18 @@ const COPY: Record<AchievementId, readonly [AchievementCopy, ...ReadonlyArray<Ac
   worktree_created: [
     { title: msg("Sandboxed"), description: msg("Start a thread in its own git worktree.") },
   ],
+  plugged_in: [
+    {
+      title: msg("Plugged In"),
+      description: msg("Connect an MCP server and give your agents its tools."),
+    },
+  ],
+  diet_plan: [
+    {
+      title: msg("Diet Plan"),
+      description: msg("Switch off an MCP server for a single thread to keep its context lean."),
+    },
+  ],
   pr_babysitter: [
     {
       title: msg("PR Babysitter"),

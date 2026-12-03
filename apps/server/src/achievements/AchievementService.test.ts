@@ -4,6 +4,8 @@ import {
   EnvironmentId,
   EventId,
   GuestShareId,
+  McpServerId,
+  type McpServerStatus,
   MessageId,
   NodeId,
   ProjectId,
@@ -21,6 +23,7 @@ import {
   type UsageSummary,
   type OrchestrationV2DomainEvent,
   type ThreadPullRequestLink,
+  type ThreadToolOverrides,
 } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
@@ -33,6 +36,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import * as DeviceService from "../device/DeviceService.ts";
+import * as McpServerChecks from "../mcpServers/McpServerChecks.ts";
 import * as MilestoneHub from "../milestones/MilestoneHub.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -92,8 +96,11 @@ const usageMock = Layer.mock(UsageService.UsageService)({
     }),
 });
 
+const mcpStatuses = Ref.makeUnsafe<ReadonlyArray<McpServerStatus>>([]);
+
 const serviceMocks = Layer.mergeAll(
   usageMock,
+  Layer.mock(McpServerChecks.McpServerChecks)({ cachedStatuses: Ref.get(mcpStatuses) }),
   Layer.mock(Orchestrator.OrchestratorV2)({}),
   Layer.mock(PreviewManager.PreviewManager)({}),
   Layer.mock(DeviceService.DeviceService)({}),
@@ -146,6 +153,7 @@ const baseThread = (
     rootThreadId: threadId,
   },
   worktreePath: string | null = null,
+  toolOverrides?: ThreadToolOverrides,
 ): OrchestrationV2DomainEvent => ({
   id: EventId.make(`thread-created:${threadId}`),
   type: "thread.created",
@@ -167,6 +175,7 @@ const baseThread = (
     activeProviderThreadId: null,
     lineage,
     forkedFrom: null,
+    ...(toolOverrides === undefined ? {} : { toolOverrides }),
     createdAt: at,
     updatedAt: at,
     archivedAt: null,
@@ -609,6 +618,21 @@ const historyAchievementSeeds: ReadonlyArray<{
     ),
   },
   {
+    id: "plugged_in",
+    seed: Ref.set(mcpStatuses, [
+      { id: McpServerId.make("mcp-down"), status: "failed", error: "spawn failed" },
+      { id: McpServerId.make("mcp-up"), status: "connected", tools: [] },
+    ]),
+  },
+  {
+    id: "diet_plan",
+    seed: applyEvents([
+      baseThread(ThreadId.make("thread:diet"), ProjectId.make("project:diet"), undefined, null, {
+        mcpServers: { "mcp-up": true, "mcp-heavy": false },
+      }),
+    ]),
+  },
+  {
     id: "worktree_created",
     seed: applyEvents([
       baseThread(
@@ -665,13 +689,14 @@ it.effect.each(historyAchievementSeeds)(
     Effect.gen(function* () {
       yield* Ref.set(buckets, []);
       yield* Ref.set(usageSources, []);
+      yield* Ref.set(mcpStatuses, []);
       yield* seed;
       const service = yield* AchievementService.AchievementService;
       yield* service.checkHistory;
       const snapshot = yield* current;
       expect(hasUnlock(snapshot, id)).toBe(true);
       expect(snapshot.unlocks.find((entry) => entry.id === id)?.retroactive).toBe(true);
-    }).pipe(Effect.provide(layerWithProjections)),
+    }).pipe(Effect.ensuring(Ref.set(mcpStatuses, [])), Effect.provide(layerWithProjections)),
 );
 
 it.effect("unlocks cache_whisperer and touch_grass from usage history", () =>

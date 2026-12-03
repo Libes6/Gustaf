@@ -5986,5 +5986,9 @@
   "ceec5143069d7e60": "将对话移至项目",
   "e947446ecadc4354": "无法更改工作区。",
   "24b1927fc2e8a7a9": "移动对话",
-  "f7739980ddc64032": "使用此文件夹"
+  "f7739980ddc64032": "使用此文件夹",
+  "25e885e2cab99a48": "Plugged In",
+  "b7e7a81a33639e12": "Connect an MCP server and give your agents its tools.",
+  "b1ae4268d14f4e69": "Diet Plan",
+  "1d707b64e687d474": "Switch off an MCP server for a single thread to keep its context lean."
 }

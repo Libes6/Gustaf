@@ -33,6 +33,8 @@ export const ACHIEVEMENT_DEFINITIONS = [
   { id: "device_simulator", category: "tools", tiers: [1] },
   { id: "preview_browser", category: "tools", tiers: [1] },
   { id: "worktree_created", category: "tools", tiers: [1] },
+  { id: "plugged_in", category: "tools", tiers: [1] },
+  { id: "diet_plan", category: "tools", tiers: [1] },
   { id: "pr_babysitter", category: "tools", tiers: [1] },
   { id: "zero_human_edits_pr", category: "craft", tiers: [1] },
   { id: "context_to_spare", category: "craft", tiers: [1] },

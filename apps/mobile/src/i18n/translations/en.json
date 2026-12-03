@@ -6004,5 +6004,9 @@
   "ceec5143069d7e60": "Move thread to project",
   "e947446ecadc4354": "Could not change the workspace.",
   "24b1927fc2e8a7a9": "Move thread",
-  "f7739980ddc64032": "Use folder"
+  "f7739980ddc64032": "Use folder",
+  "25e885e2cab99a48": "Plugged In",
+  "b7e7a81a33639e12": "Connect an MCP server and give your agents its tools.",
+  "b1ae4268d14f4e69": "Diet Plan",
+  "1d707b64e687d474": "Switch off an MCP server for a single thread to keep its context lean."
 }

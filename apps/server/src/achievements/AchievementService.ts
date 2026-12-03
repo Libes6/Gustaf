@@ -20,6 +20,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import * as DeviceService from "../device/DeviceService.ts";
+import * as McpServerChecks from "../mcpServers/McpServerChecks.ts";
 import * as MilestoneHub from "../milestones/MilestoneHub.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as PreviewManager from "../preview/Manager.ts";
@@ -90,6 +91,7 @@ const make = Effect.gen(function* () {
   const milestones = yield* MilestoneHub.MilestoneHub;
   const previews = yield* PreviewManager.PreviewManager;
   const devices = yield* DeviceService.DeviceService;
+  const mcpChecks = yield* McpServerChecks.McpServerChecks;
 
   const revision = yield* SubscriptionRef.make(0);
   const changed = SubscriptionRef.update(revision, (value) => value + 1);
@@ -155,6 +157,16 @@ const make = Effect.gen(function* () {
     worktree_created: exists(sql`
       SELECT 1 FROM orchestration_v2_projection_threads
       WHERE json_extract(payload_json, '$.worktreePath') IS NOT NULL LIMIT 1
+    `),
+    // Answered from the last checks; nothing here starts a server.
+    plugged_in: mcpChecks.cachedStatuses.pipe(
+      Effect.map((statuses) => (statuses.some((status) => status.status === "connected") ? 1 : 0)),
+    ),
+    diet_plan: exists(sql`
+      SELECT 1 FROM orchestration_v2_projection_threads AS thread,
+        json_each(thread.payload_json, '$.toolOverrides.mcpServers') AS server
+      WHERE server.type = 'false'
+      LIMIT 1
     `),
     zero_human_edits_pr: exists(sql`
       SELECT 1 FROM orchestration_v2_projection_threads AS thread,
