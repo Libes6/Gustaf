@@ -63,9 +63,7 @@ function AntigravityCliQuotaTrackingRow() {
       {...searchableSetting("antigravity-cli-quota-tracking")}
       serverScoped
       settingKeys={["antigravityCliQuotaTracking"]}
-      description={gt(
-        "Read quota for the Antigravity CLI account on this environment. Google does not support third-party headless integrations on personal plans.",
-      )}
+      description={gt("Show the quota of the Antigravity CLI account on this environment.")}
       control={
         <ScopedSwitch
           settingKeys={["antigravityCliQuotaTracking"]}

@@ -9269,7 +9269,6 @@
   "22c32b241be2f1cb": "当你提出要求时，智能体会向你展示一份关于 Gustaf 的简短报告。经你批准后，报告保存在服务器所在的机器上，只有该机器配置了发送时才会发送。",
   "55c93a458a19d045": "智能体也会自行报告遇到的 Gustaf 问题，例如某个 Gustaf 工具失败。报告保存在服务器所在的机器上，只有该机器配置了发送时才会发送。",
   "45fa271ea0e1ac8e": "测试版",
-  "7046af479d4dd003": "Read quota for the Antigravity CLI account on this environment. Google does not support third-party headless integrations on personal plans.",
   "16572fc8a96b5613": "Track Gemini usage",
   "3a678332fc7142f7": "将侧边栏会话按项目文件夹分组。置顶会话保留在顶部，已暂缓和已收尾会话显示在文件夹下方。",
   "e4e91d155cb6a9b4": "简洁侧边栏（按项目分组）",
@@ -13733,5 +13732,6 @@
   "1d707b64e687d474": "Switch off an MCP server for a single thread to keep its context lean.",
   "355737797a31cd02": "{count, plural, one {Added an MCP server {count} time} other {Added an MCP server {count} times}}",
   "2db524023c752565": "{count, plural, one {Tried to add an MCP server {count} time} other {Tried to add an MCP server {count} times}}",
-  "6431bf6c33004272": "{name} skill"
+  "6431bf6c33004272": "{name} skill",
+  "eeebee42df3df52c": "Show the quota of the Antigravity CLI account on this environment."
 }

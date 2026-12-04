@@ -9209,7 +9209,6 @@
   "22c32b241be2f1cb": "依頼すると、エージェントが Gustaf についての短いレポートを表示します。承認すると、レポートはサーバーのマシンに保存され、そのマシンで送信が設定されている場合にのみ送信されます。",
   "55c93a458a19d045": "エージェントは、Gustaf ツールの失敗など、自ら遭遇した Gustaf の問題も報告します。レポートはサーバーのマシンに保存され、そのマシンで送信が設定されている場合にのみ送信されます。",
   "45fa271ea0e1ac8e": "ベータ",
-  "7046af479d4dd003": "Read quota for the Antigravity CLI account on this environment. Google does not support third-party headless integrations on personal plans.",
   "16572fc8a96b5613": "Track Gemini usage",
   "3a678332fc7142f7": "サイドバーのスレッドをプロジェクトフォルダーにまとめます。ピン留めしたスレッドは上部に残り、スヌーズ中と対応済みはフォルダーの下に表示されます。",
   "e4e91d155cb6a9b4": "シンプルなサイドバー(プロジェクトでグループ化)",
@@ -13655,5 +13654,6 @@
   "1d707b64e687d474": "Switch off an MCP server for a single thread to keep its context lean.",
   "355737797a31cd02": "{count, plural, one {Added an MCP server {count} time} other {Added an MCP server {count} times}}",
   "2db524023c752565": "{count, plural, one {Tried to add an MCP server {count} time} other {Tried to add an MCP server {count} times}}",
-  "6431bf6c33004272": "{name} skill"
+  "6431bf6c33004272": "{name} skill",
+  "eeebee42df3df52c": "Show the quota of the Antigravity CLI account on this environment."
 }
