@@ -1,4 +1,5 @@
 import { AgentScope } from "@t3tools/shared/AgentScope";
+import { effectiveDisabledSkills } from "@t3tools/shared/agentTools";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
@@ -23,6 +24,7 @@ import {
   ProviderSessionId,
   type RunId,
   ThreadId,
+  type ThreadToolOverrides,
   type OrchestrationV2TurnItem,
   type ProviderThreadId,
   type ProviderTurnId,
@@ -366,9 +368,12 @@ interface OpenedUserMcpServers {
     readonly driver: ProviderDriverKind;
     readonly filtersTools: boolean;
     readonly abortsOnFailedMcpServer: boolean;
+    readonly toolOverrides?: ThreadToolOverrides;
   };
   /** Only these can be the server a turn failed over. */
   readonly serverIds: ReadonlySet<string>;
+  /** The skills switched off at open; a different list now means the session is stale. */
+  readonly disabledSkills: ReadonlyArray<string>;
 }
 
 interface IdleThreadUnload {
@@ -646,6 +651,23 @@ export const layerWithOptions = (
         abortsOnFailedMcpServer && Option.isSome(mcpServerChecks)
           ? mcpServerChecks.value.knownUnusable
           : Effect.undefined;
+      /** The skill names a thread's agent must not use, sorted so equal lists compare equal. */
+      const disabledSkillsFor = (
+        projectId: ProjectId,
+        toolOverrides: ThreadToolOverrides | undefined,
+      ) =>
+        Option.isNone(serverSettings)
+          ? Effect.succeed<ReadonlyArray<string>>([])
+          : serverSettings.value.getSettings.pipe(
+              Effect.map((settings) =>
+                effectiveDisabledSkills({
+                  environment: settings.disabledSkills,
+                  project: settings.projectSettingsOverrides[projectId]?.disabledSkills,
+                  thread: toolOverrides,
+                }).toSorted(),
+              ),
+              Effect.orElseSucceed((): ReadonlyArray<string> => []),
+            );
       /** The user MCP servers for a thread's session, minus those its provider loads natively. */
       const resolveUserServers = Effect.fn("ProviderSessionManagerV2.resolveUserServers")(
         function* (threadId: ThreadId, providerInstanceId: ProviderInstanceId, cwd: string | null) {
@@ -654,6 +676,7 @@ export const layerWithOptions = (
             skipped: [],
             codeModeServers: [],
             codeModeNativeDuplicates: [],
+            disabledSkills: [],
             opened: undefined,
           };
           if (Option.isNone(mcpUserServers)) return none;
@@ -709,15 +732,18 @@ export const layerWithOptions = (
             ...filtersTools,
             ...(toolOverrides === undefined ? {} : { toolOverrides }),
           });
+          const disabledSkills = yield* disabledSkillsFor(projectId, toolOverrides);
           return {
             servers,
             skipped,
             codeModeServers,
             codeModeNativeDuplicates,
+            disabledSkills,
             opened: {
               key,
               keyInput,
               serverIds: new Set(servers.map((server) => server.id)),
+              disabledSkills,
             } satisfies OpenedUserMcpServers,
           };
         },
@@ -733,7 +759,8 @@ export const layerWithOptions = (
             ...(unusable === undefined || unusable.size === 0 ? {} : { unusable }),
             filtersTools,
           });
-          return key === opened.key;
+          const disabledSkills = yield* disabledSkillsFor(input.projectId, input.toolOverrides);
+          return key === opened.key && sameUserServers(opened.disabledSkills, disabledSkills);
         },
       );
       /** A turn that failed over a user MCP server marks it failed, so the next session leaves it out. */
@@ -796,6 +823,7 @@ export const layerWithOptions = (
                   skipped: skippedUserServers,
                   codeModeServers,
                   codeModeNativeDuplicates,
+                  disabledSkills,
                   opened: openedUserServers,
                 } = yield* resolveUserServers(threadId, providerInstanceId, cwd);
                 const codeModeEnabled = codeModeServers.length > 0;
@@ -804,6 +832,7 @@ export const layerWithOptions = (
                   skippedUserServers: _previousSkipped,
                   codeModeEnabled: _previousCodeMode,
                   codeModeNativeDuplicates: _previousDuplicates,
+                  disabledSkills: _previousSkills,
                   ...config
                 }: McpProviderSessionConfig): McpProviderSessionConfig => ({
                   ...config,
@@ -811,6 +840,7 @@ export const layerWithOptions = (
                   ...(skippedUserServers.length === 0 ? {} : { skippedUserServers }),
                   ...(codeModeEnabled ? { codeModeEnabled: true } : {}),
                   ...(codeModeNativeDuplicates.length === 0 ? {} : { codeModeNativeDuplicates }),
+                  ...(disabledSkills.length === 0 ? {} : { disabledSkills }),
                 });
                 const existing = yield* mcpSessions.read(threadId);
                 if (existing !== undefined) {
@@ -845,7 +875,11 @@ export const layerWithOptions = (
                       !sameUserServers(existing.userServers, userServers) ||
                       !sameUserServers(existing.skippedUserServers, skippedUserServers) ||
                       (existing.codeModeEnabled === true) !== codeModeEnabled ||
-                      !sameUserServers(existing.codeModeNativeDuplicates, codeModeNativeDuplicates)
+                      !sameUserServers(
+                        existing.codeModeNativeDuplicates,
+                        codeModeNativeDuplicates,
+                      ) ||
+                      !sameUserServers(existing.disabledSkills, disabledSkills)
                     ) {
                       yield* mcpSessions.set(withUserServers(existing));
                     }

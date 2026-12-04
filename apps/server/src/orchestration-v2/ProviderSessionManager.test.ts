@@ -18,6 +18,7 @@ import {
   type OrchestrationV2TurnItem,
   type Project,
   ProjectId,
+  type ThreadToolOverrides,
   ProviderDriverKind,
   ProviderInstanceId,
   McpServerId,
@@ -284,6 +285,7 @@ function makeThreadCreatedEvent(input: {
   readonly now: DateTime.Utc;
   readonly projectId?: ProjectId;
   readonly delegatedBy?: ThreadId;
+  readonly toolOverrides?: ThreadToolOverrides;
 }) {
   return Effect.gen(function* () {
     const projectId =
@@ -324,6 +326,7 @@ function makeThreadCreatedEvent(input: {
       settledAt: null,
       lastVisitedAt: null,
       deletedAt: null,
+      ...(input.toolOverrides === undefined ? {} : { toolOverrides: input.toolOverrides }),
     };
     return {
       id: yield* input.idAllocator.allocate.event({ threadId: input.threadId }),
@@ -3072,6 +3075,84 @@ it.effect(
                   workspaceRoot: "/projects/user-mcp",
                 }),
             }),
+          }),
+        ),
+      );
+    }),
+);
+
+it.effect(
+  "ProviderSessionManagerV2 hands each session the skills switched off for its thread",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const mcpConfigs = yield* Ref.make<
+        ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
+      >([]);
+      const projectId = ProjectId.make("project-provider-session-manager-disabled-skills");
+      const effect = Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const now = yield* DateTime.now;
+        const plain = ThreadId.make("thread-provider-session-manager-skills-plain");
+        const switched = ThreadId.make("thread-provider-session-manager-skills-switched");
+        yield* eventSink.write({
+          events: [
+            yield* makeThreadCreatedEvent({ idAllocator, threadId: plain, now, projectId }),
+            yield* makeThreadCreatedEvent({
+              idAllocator,
+              threadId: switched,
+              now,
+              projectId,
+              // The thread turns "lint" back on and "deploy" off.
+              toolOverrides: { skills: { lint: true, deploy: false } },
+            }),
+          ],
+        });
+        for (const threadId of [plain, switched]) {
+          yield* manager.open({
+            threadId,
+            providerSessionId: yield* idAllocator.allocate.providerSession({
+              providerInstanceId: modelSelection.instanceId,
+              threadId,
+            }),
+            modelSelection,
+            runtimePolicy,
+          });
+        }
+        const [first, second] = yield* Ref.get(mcpConfigs);
+        // Settings turn off "lint" and the project turns off "review"; the thread overrides both.
+        assert.deepEqual(first?.disabledSkills, ["lint", "review"]);
+        assert.deepEqual(second?.disabledSkills, ["deploy", "review"]);
+      });
+
+      yield* effect.pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            idleTimeoutMs: 60_000,
+            mcpConfigs,
+            nativeMcpSources: {
+              provider: "codex",
+              homeDir: "/home/user",
+              codexHome: "/home/user/.codex-work",
+            },
+            mcpUserServersLayer: Layer.mock(McpUserServers.McpUserServers)({
+              resolveForThread: () => Effect.succeed({ servers: [], skipped: [] }),
+              sessionKey: () => Effect.succeed("key"),
+            }),
+            projectServiceLayer: Layer.mock(ProjectService.ProjectService)({
+              getById: (requestedProjectId) =>
+                Effect.succeedSome({
+                  ...makeBrowserAccessProject(requestedProjectId),
+                  workspaceRoot: "/projects/disabled-skills",
+                }),
+            }),
+            serverSettingsLayer: ServerSettings.layerTest({
+              disabledSkills: ["lint"],
+              projectSettingsOverrides: { [projectId]: { disabledSkills: { review: true } } },
+            }).pipe(Layer.orDie),
           }),
         ),
       );

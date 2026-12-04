@@ -2885,6 +2885,8 @@ export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
 // request_secret can wait an hour; exceed Claude's default 60 s timeout.
 export const CLAUDE_T3_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;
 
+const CLAUDE_SKILL_RULE_NAME = /^[\w.:-]+$/;
+
 const claudeMcpNamePart = (name: string) => name.replaceAll(/[^a-zA-Z0-9_-]/g, "_");
 
 // allowedTools pre-approves calls; tools controls availability. Pre-approve T3 tools for headless modes,
@@ -2916,11 +2918,17 @@ export function claudeMcpQueryOverrides(input: {
     ],
   );
   // Claude Code drops denied tools from the model's toolset; it names MCP tools like this.
-  const disallowedTools = (session.userServers ?? []).flatMap((server) =>
-    (server.disabledTools ?? []).map(
-      (tool) => `mcp__${claudeMcpNamePart(server.id)}__${claudeMcpNamePart(tool)}`,
+  const disallowedTools = [
+    ...(session.userServers ?? []).flatMap((server) =>
+      (server.disabledTools ?? []).map(
+        (tool) => `mcp__${claudeMcpNamePart(server.id)}__${claudeMcpNamePart(tool)}`,
+      ),
     ),
-  );
+    // A deny rule keeps Claude from running the skill; a name its rule syntax cannot carry stays on.
+    ...(session.disabledSkills ?? [])
+      .filter((name) => CLAUDE_SKILL_RULE_NAME.test(name))
+      .map((name) => `Skill(${name})`),
+  ];
   return {
     allowedTools: Array.from(new Set([...(input.allowedTools ?? []), ...mcpAllowedTools])),
     ...(disallowedTools.length === 0 ? {} : { disallowedTools }),
