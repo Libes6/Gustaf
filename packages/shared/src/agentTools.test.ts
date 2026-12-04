@@ -4,11 +4,13 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   effectiveDisabledSkills,
   effectiveMcpServerEnabled,
+  effectiveSkillEnabled,
   isSkillDisabled,
   normalizeThreadToolOverrides,
   threadToolOverridesEqual,
   threadToolSwitchesLocked,
   withMcpServerSwitch,
+  withSkillSwitch,
 } from "./agentTools.ts";
 
 describe("thread tool overrides", () => {
@@ -98,5 +100,30 @@ describe("threadToolSwitchesLocked", () => {
     for (const status of ["idle", "completed", "failed", "cancelled", "interrupted"] as const) {
       expect(threadToolSwitchesLocked({ status, pendingRuntimeRequest: null })).toBe(false);
     }
+  });
+});
+
+describe("skill switches", () => {
+  const review = { name: "review", settingsEnabled: true };
+  const off = { name: "lint", settingsEnabled: false };
+
+  it("reads the thread's switch over settings, ignoring case", () => {
+    expect(effectiveSkillEnabled(review, undefined)).toBe(true);
+    expect(effectiveSkillEnabled(review, { skills: { Review: false } })).toBe(false);
+    expect(effectiveSkillEnabled(off, { skills: { lint: true } })).toBe(true);
+  });
+
+  it("stores only a difference from settings and keeps the servers", () => {
+    const current = { mcpServers: { github: false }, skills: { lint: true } };
+    expect(withSkillSwitch({ current, skill: review, enabled: false })).toEqual({
+      mcpServers: { github: false },
+      skills: { lint: true, review: false },
+    });
+    expect(withSkillSwitch({ current, skill: off, enabled: false })).toEqual({
+      mcpServers: { github: false },
+    });
+    expect(
+      withSkillSwitch({ current: { skills: { Review: false } }, skill: review, enabled: true }),
+    ).toEqual({});
   });
 });

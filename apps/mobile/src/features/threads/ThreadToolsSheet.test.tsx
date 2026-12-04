@@ -145,3 +145,35 @@ it("offers no switches when the environment cannot list tools or has none", asyn
     sheet.dispose();
   }
 });
+
+it("switches a skill in the same list and keeps the server switches", async () => {
+  const sheet = await renderSheet({
+    overrides: { mcpServers: { linear: true } },
+    tools: {
+      data: {
+        mcpServers: [server("github", "GitHub", true)],
+        skills: [
+          {
+            name: "review",
+            providers: [],
+            settingsEnabled: true,
+            enabled: true,
+          },
+        ],
+      },
+      error: null,
+    },
+  });
+  const review = sheet.container.querySelector<HTMLInputElement>('[aria-label="review skill"]')!;
+  expect(review.checked).toBe(true);
+
+  await act(async () => review.click());
+  expect(state.run).toHaveBeenLastCalledWith({
+    environmentId,
+    input: {
+      threadId,
+      toolOverrides: { mcpServers: { linear: true }, skills: { review: false } },
+    },
+  });
+  sheet.dispose();
+});

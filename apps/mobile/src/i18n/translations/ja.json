@@ -5990,5 +5990,6 @@
   "81a84417779a09f4": "Loading tools…",
   "358ba3701cd596cd": "{name} MCP server",
   "355737797a31cd02": "{count, plural, one {Added an MCP server {count} time} other {Added an MCP server {count} times}}",
-  "2db524023c752565": "{count, plural, one {Tried to add an MCP server {count} time} other {Tried to add an MCP server {count} times}}"
+  "2db524023c752565": "{count, plural, one {Tried to add an MCP server {count} time} other {Tried to add an MCP server {count} times}}",
+  "6431bf6c33004272": "{name} skill"
 }

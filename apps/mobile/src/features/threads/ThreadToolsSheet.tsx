@@ -8,13 +8,17 @@ import {
 import {
   AuthOrchestrationOperateScope,
   type AgentToolsMcpServer,
+  type AgentToolsSkill,
   type EnvironmentId,
   type ThreadId,
+  type ThreadToolOverrides,
 } from "@t3tools/contracts";
 import {
   effectiveMcpServerEnabled,
+  effectiveSkillEnabled,
   threadToolSwitchesLocked,
   withMcpServerSwitch,
+  withSkillSwitch,
 } from "@t3tools/shared/agentTools";
 import * as Haptics from "expo-haptics";
 import { useGT, useMessages } from "gt-react-native";
@@ -38,7 +42,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 
 type ToolsTarget = { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
 
-/** The MCP servers this thread's next session gets, each with its own switch. */
+/** The MCP servers and skills this thread's next session gets, each with its own switch. */
 export function ThreadToolsSheet({ route }: StaticScreenProps<ToolsTarget>) {
   const { environmentId, threadId } = route.params;
   const gt = useGT();
@@ -59,6 +63,7 @@ export function ThreadToolsSheet({ route }: StaticScreenProps<ToolsTarget>) {
   const close = () => navigation.goBack();
 
   const servers = tools.data?.mcpServers ?? [];
+  const skills = tools.data?.skills ?? [];
   const overrides = shell?.source.toolOverrides;
   const locked = shell === null || threadToolSwitchesLocked(shell.source);
   const note = !canOperate
@@ -67,18 +72,12 @@ export function ThreadToolsSheet({ route }: StaticScreenProps<ToolsTarget>) {
       ? gt("Finish or stop the current work to change tools.")
       : gt("Changes apply from the next turn.");
 
-  const toggle = async (server: AgentToolsMcpServer, enabled: boolean) => {
+  const save = async (toolOverrides: ThreadToolOverrides) => {
     if (saving || locked || !canOperate) return;
     void Haptics.selectionAsync();
     setSaving(true);
     setError(null);
-    const result = await setToolOverrides({
-      environmentId,
-      input: {
-        threadId,
-        toolOverrides: withMcpServerSwitch({ current: overrides, server, enabled }),
-      },
-    });
+    const result = await setToolOverrides({ environmentId, input: { threadId, toolOverrides } });
     setSaving(false);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       setError(
@@ -87,6 +86,29 @@ export function ThreadToolsSheet({ route }: StaticScreenProps<ToolsTarget>) {
       );
     }
   };
+  const toggle = (server: AgentToolsMcpServer, enabled: boolean) =>
+    save(withMcpServerSwitch({ current: overrides, server, enabled }));
+  const toggleSkill = (skill: AgentToolsSkill, enabled: boolean) =>
+    save(withSkillSwitch({ current: overrides, skill, enabled }));
+
+  const rows = [
+    ...servers.map((server) => ({
+      key: `server:${server.id}`,
+      name: server.name,
+      detail: server.summary,
+      label: gt("{name} MCP server", { name: server.name }),
+      enabled: effectiveMcpServerEnabled(server.settingsEnabled, server.id, overrides),
+      toggle: (enabled: boolean) => toggle(server, enabled),
+    })),
+    ...skills.map((skill) => ({
+      key: `skill:${skill.name}`,
+      name: skill.name,
+      detail: skill.description,
+      label: gt("{name} skill", { name: skill.name }),
+      enabled: effectiveSkillEnabled(skill, overrides),
+      toggle: (enabled: boolean) => toggleSkill(skill, enabled),
+    })),
+  ];
 
   const content = (
     <ScrollView
@@ -95,7 +117,9 @@ export function ThreadToolsSheet({ route }: StaticScreenProps<ToolsTarget>) {
       contentContainerClassName="px-4 pt-4"
       contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 8 }}
     >
-      {shell === null || tools.error !== null || (tools.data !== null && servers.length === 0) ? (
+      {shell === null ||
+      tools.error !== null ||
+      (tools.data !== null && servers.length + skills.length === 0) ? (
         <Text className="px-1 pt-2 text-sm text-foreground-muted">
           {gt("There are no tools to switch for this thread.")}
         </Text>
@@ -104,29 +128,29 @@ export function ThreadToolsSheet({ route }: StaticScreenProps<ToolsTarget>) {
       ) : (
         <>
           <View className="overflow-hidden rounded-2xl bg-grouped-card">
-            {servers.map((server, index) => (
+            {rows.map((row, index) => (
               <View
-                key={server.id}
+                key={row.key}
                 className={cn(
                   "min-h-14 flex-row items-center gap-3 bg-grouped-card px-4 py-2",
-                  index < servers.length - 1 && "border-b border-border-subtle",
+                  index < rows.length - 1 && "border-b border-border-subtle",
                 )}
               >
                 <View className="min-w-0 flex-1">
                   <Text className="text-base font-t3-medium text-foreground" numberOfLines={1}>
-                    {server.name}
+                    {row.name}
                   </Text>
-                  {server.summary ? (
+                  {row.detail ? (
                     <Text className="text-xs text-foreground-muted" numberOfLines={1}>
-                      {server.summary}
+                      {row.detail}
                     </Text>
                   ) : null}
                 </View>
                 <ThemedSwitch
-                  accessibilityLabel={gt("{name} MCP server", { name: server.name })}
+                  accessibilityLabel={row.label}
                   disabled={saving || locked || !canOperate}
-                  value={effectiveMcpServerEnabled(server.settingsEnabled, server.id, overrides)}
-                  onValueChange={(enabled) => void toggle(server, enabled)}
+                  value={row.enabled}
+                  onValueChange={(enabled) => void row.toggle(enabled)}
                 />
               </View>
             ))}

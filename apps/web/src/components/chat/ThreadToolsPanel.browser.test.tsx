@@ -1,6 +1,12 @@
 import "~/index.css";
 
-import { EnvironmentId, McpServerId, ThreadId, type ThreadToolOverrides } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  McpServerId,
+  ProviderInstanceId,
+  ThreadId,
+  type ThreadToolOverrides,
+} from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
@@ -44,10 +50,21 @@ function server(id: string, name: string, settingsEnabled: boolean, enabled = se
   return { id: McpServerId.make(id), name, summary: `npx ${id}`, settingsEnabled, enabled };
 }
 
+function skill(name: string, settingsEnabled: boolean) {
+  return {
+    name,
+    description: `${name} skill`,
+    providers: [ProviderInstanceId.make("claudeAgent")],
+    settingsEnabled,
+    enabled: settingsEnabled,
+  };
+}
+
 function setup(input: {
   overrides?: ThreadToolOverrides;
   status?: string;
   servers?: ReturnType<typeof server>[];
+  skills?: ReadonlyArray<ReturnType<typeof skill>>;
   canOperate?: boolean;
   error?: boolean;
 }) {
@@ -66,7 +83,7 @@ function setup(input: {
           server("github", "GitHub", true),
           server("linear", "Linear", false),
         ],
-        skills: [],
+        skills: input.skills ?? [],
       });
   state.run.mockReset();
   state.run.mockResolvedValue(AsyncResult.success(undefined));
@@ -115,4 +132,30 @@ it("renders nothing without servers or when the server cannot list tools", async
   expect(empty.container.textContent).toBe("");
   await using unsupported = await render(setup({ error: true }));
   expect(unsupported.container.textContent).toBe("");
+});
+
+it("switches a skill next to the servers and keeps the servers' switches", async () => {
+  await using screen = await render(
+    setup({
+      overrides: { mcpServers: { linear: true } },
+      skills: [skill("review", true), skill("deploy", false)],
+    }),
+  );
+  const review = screen.getByRole("switch", { name: "review skill" });
+  await expect.element(review).toBeChecked();
+  await expect.element(screen.getByRole("switch", { name: "deploy skill" })).not.toBeChecked();
+
+  await userEvent.click(review);
+  expect(state.run).toHaveBeenLastCalledWith({
+    environmentId,
+    input: {
+      threadId,
+      toolOverrides: { mcpServers: { linear: true }, skills: { review: false } },
+    },
+  });
+});
+
+it("shows the section when only skills exist", async () => {
+  await using screen = await render(setup({ servers: [], skills: [skill("review", true)] }));
+  await expect.element(screen.getByRole("switch", { name: "review skill" })).toBeVisible();
 });
