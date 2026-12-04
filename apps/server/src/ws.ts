@@ -2640,7 +2640,23 @@ export const layerWsRpc = (
           const projectId = shell?.projectId ?? input.projectId;
           if (projectId === undefined) return yield* fail("Name a thread or a project.");
           const policy = yield* Effect.serviceOption(ManagedPolicy.ManagedPolicy);
+          const providers = yield* providerRegistry.getProviders;
           return listAgentTools({
+            // Only Claude sessions take a per-thread skill switch.
+            skillSources: providers
+              .filter(
+                (provider) =>
+                  provider.driver === ProviderDriverKind.make("claudeAgent") && provider.enabled,
+              )
+              .map((provider) => ({
+                instanceId: provider.instanceId,
+                skills: [
+                  ...provider.skills,
+                  ...(provider.workspaceSnapshots ?? [])
+                    .filter((snapshot) => snapshot.cwd === shell?.worktreePath)
+                    .flatMap((snapshot) => snapshot.skills),
+                ],
+              })),
             settings: yield* serverSettings.getSettings,
             projectId,
             toolOverrides: shell?.toolOverrides,

@@ -1,11 +1,12 @@
-import { McpServerId, ProjectId, ServerSettings } from "@t3tools/contracts";
+import { McpServerId, ProjectId, ProviderInstanceId, ServerSettings } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import { listAgentTools } from "./resolveAgentTools.ts";
 
 const projectId = ProjectId.make("project-a");
-const settings = Schema.decodeSync(ServerSettings)({
+const decodeSettings = Schema.decodeSync(ServerSettings);
+const settings = decodeSettings({
   mcpServers: {
     github: {
       name: "GitHub",
@@ -62,5 +63,43 @@ describe("listAgentTools", () => {
       settingsEnabled: false,
       enabled: false,
     });
+  });
+
+  it("lists skills once across instances, with the project's and the thread's switches", () => {
+    const claude = ProviderInstanceId.make("claudeAgent");
+    const work = ProviderInstanceId.make("claude-work");
+    const withSkills = decodeSettings({
+      disabledSkills: ["lint"],
+      projectSettingsOverrides: { [projectId]: { disabledSkills: { review: true, lint: false } } },
+    });
+    const listed = listAgentTools({
+      settings: withSkills,
+      projectId,
+      toolOverrides: { skills: { deploy: false, review: true } },
+      localDenied: false,
+      skillSources: [
+        {
+          instanceId: claude,
+          skills: [
+            { name: "deploy", description: "Ship it", enabled: true },
+            { name: "review", enabled: true },
+            { name: "lint", enabled: true },
+            { name: "broken", enabled: false },
+          ],
+        },
+        { instanceId: work, skills: [{ name: "Deploy", enabled: true }] },
+      ],
+    });
+    expect(listed.skills).toEqual([
+      {
+        name: "deploy",
+        description: "Ship it",
+        providers: [claude, work],
+        settingsEnabled: true,
+        enabled: false,
+      },
+      { name: "lint", providers: [claude], settingsEnabled: true, enabled: true },
+      { name: "review", providers: [claude], settingsEnabled: false, enabled: true },
+    ]);
   });
 });

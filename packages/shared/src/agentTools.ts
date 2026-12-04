@@ -1,5 +1,6 @@
 import type {
   AgentToolsMcpServer,
+  AgentToolsSkill,
   DisabledSkills,
   DisabledSkillsProjectOverride,
   OrchestrationV2ThreadShell,
@@ -104,6 +105,40 @@ export function withMcpServerSwitch(input: {
     normalizeThreadToolOverrides({
       ...(input.current?.skills ? { skills: input.current.skills } : {}),
       mcpServers,
+    }) ?? {}
+  );
+}
+
+/** A thread's switch for one skill wins over settings; names match without regard to case. */
+export function effectiveSkillEnabled(
+  skill: Pick<AgentToolsSkill, "name" | "settingsEnabled">,
+  overrides: ThreadToolOverrides | undefined,
+): boolean {
+  const match = Object.entries(overrides?.skills ?? {}).find(
+    ([name]) => lower(name) === lower(skill.name),
+  );
+  return match?.[1] ?? skill.settingsEnabled;
+}
+
+/** The thread's overrides after one skill is switched, dropping a switch settings already give. */
+export function withSkillSwitch(input: {
+  readonly current: ThreadToolOverrides | undefined;
+  readonly skill: Pick<AgentToolsSkill, "name" | "settingsEnabled">;
+  readonly enabled: boolean;
+}): ThreadToolOverrides {
+  const rest = Object.fromEntries(
+    Object.entries(input.current?.skills ?? {}).filter(
+      ([name]) => lower(name) !== lower(input.skill.name),
+    ),
+  );
+  const skills =
+    input.enabled === input.skill.settingsEnabled
+      ? rest
+      : { ...rest, [input.skill.name]: input.enabled };
+  return (
+    normalizeThreadToolOverrides({
+      ...(input.current?.mcpServers ? { mcpServers: input.current.mcpServers } : {}),
+      skills,
     }) ?? {}
   );
 }
