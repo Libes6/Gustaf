@@ -13,6 +13,9 @@ A locked achievement tells you what it takes. One stays hidden until you earn it
 environments connected, an achievement earned on any of them counts. The entry only appears when a
 connected environment's Gustaf version supports achievements.
 
+On web and desktop, select [Guides](./guides.md) for step-by-step help. Some locked
+achievements link directly to their guide via **How to get it**.
+
 ## How they unlock
 
 Much of your existing history counts. Anything you had already done unlocks quietly, without a

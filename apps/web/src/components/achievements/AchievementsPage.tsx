@@ -103,6 +103,16 @@ function AchievementCard({
             {progressText(gt, card.progress.unit, card.progress.value, card.progress.goal, locale)}
           </p>
         ) : null}
+        {card.guideId !== null && (
+          <div className="text-sm">
+            <InlineButton
+              render={<Link to="/guides" search={{ guide: card.guideId }} hash={card.guideId} />}
+              tone="muted"
+            >
+              <T>How to get it</T>
+            </InlineButton>
+          </div>
+        )}
         {card.tryIt !== null ? (
           <div className="text-sm">
             <InlineButton render={<Link to={card.tryIt} />} tone="muted">
@@ -173,6 +183,9 @@ export function AchievementsPage({
               </h1>
             </WorkspaceBreadcrumbItem>
           </WorkspaceBreadcrumb>
+          <InlineButton render={<Link to="/guides" />} tone="muted">
+            <T>Guides</T>
+          </InlineButton>
           <AppRouteModalClose />
         </header>
         <ScrollArea className="min-h-0 flex-1">
