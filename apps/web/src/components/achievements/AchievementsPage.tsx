@@ -103,23 +103,23 @@ function AchievementCard({
             {progressText(gt, card.progress.unit, card.progress.value, card.progress.goal, locale)}
           </p>
         ) : null}
-        {card.guideId !== null && (
-          <div className="text-sm">
-            <InlineButton
-              render={<Link to="/guides" search={{ guide: card.guideId }} hash={card.guideId} />}
-              tone="muted"
-            >
-              <T>How to get it</T>
-            </InlineButton>
-          </div>
-        )}
-        {card.tryIt !== null ? (
-          <div className="text-sm">
-            <InlineButton render={<Link to={card.tryIt} />} tone="muted">
-              {gt("Try it", {
-                $context: "link to the settings page for a locked achievement",
-              })}
-            </InlineButton>
+        {card.guideId !== null || card.tryIt !== null ? (
+          <div className="flex flex-wrap gap-x-3 text-sm">
+            {card.guideId !== null && (
+              <InlineButton
+                render={<Link to="/guides" search={{ guide: card.guideId }} hash={card.guideId} />}
+                tone="muted"
+              >
+                <T>How to get it</T>
+              </InlineButton>
+            )}
+            {card.tryIt !== null && (
+              <InlineButton render={<Link to={card.tryIt} />} tone="muted">
+                {gt("Try it", {
+                  $context: "link to the settings page for a locked achievement",
+                })}
+              </InlineButton>
+            )}
           </div>
         ) : null}
       </div>
@@ -183,9 +183,11 @@ export function AchievementsPage({
               </h1>
             </WorkspaceBreadcrumbItem>
           </WorkspaceBreadcrumb>
-          <InlineButton render={<Link to="/guides" />} tone="muted">
-            <T>Guides</T>
-          </InlineButton>
+          <span className="text-sm">
+            <InlineButton render={<Link to="/guides" />} tone="muted">
+              <T>Guides</T>
+            </InlineButton>
+          </span>
           <AppRouteModalClose />
         </header>
         <ScrollArea className="min-h-0 flex-1">
