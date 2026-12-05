@@ -194,6 +194,9 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
       code (`PeerLinkRelayCreateInput`), and lets such a machine ask to link here. Absent on
       servers from before it. */
   relayPeerLinks: Schema.optionalKey(Schema.Boolean),
+  /** Can host guest links: this build reaches T3 Connect, which guests arrive through. Clients
+      offer sharing only where it is set. */
+  guestLinks: Schema.optionalKey(Schema.Boolean),
   /** Server's `/mcp` narrows an OAuth client's modes from `T3-Mode-Limit`, so
       a linked environment's calls keep its agent's limits. Another environment
       links to this one only when it is set. */

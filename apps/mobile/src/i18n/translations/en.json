@@ -6019,5 +6019,10 @@
   "358ba3701cd596cd": "{name} MCP server",
   "355737797a31cd02": "{count, plural, one {Added an MCP server {count} time} other {Added an MCP server {count} times}}",
   "2db524023c752565": "{count, plural, one {Tried to add an MCP server {count} time} other {Tried to add an MCP server {count} times}}",
-  "6431bf6c33004272": "{name} skill"
+  "6431bf6c33004272": "{name} skill",
+  "115ccd0922a2ee17": "Guest links are off. Turn them on in Settings > Labs.",
+  "704e94873cdbac7c": "Guest links need a running T3 Connect tunnel.",
+  "caf36ceaff30669a": "This thread cannot be shared.",
+  "2a78a93c50645113": "Failed to read the shared thread.",
+  "698660ac3ef7359b": "The guest link changed while it was being created."
 }
