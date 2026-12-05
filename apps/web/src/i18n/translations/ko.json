@@ -9212,7 +9212,6 @@
   "22c32b241be2f1cb": "요청하면 에이전트가 Gustaf에 대한 짧은 보고서를 보여 줍니다. 승인하면 서버 머신에 저장되며, 그 머신에 전송이 설정된 경우에만 전송됩니다.",
   "55c93a458a19d045": "에이전트는 Gustaf 도구 실패처럼 직접 겪은 Gustaf 문제도 보고합니다. 보고서는 서버 머신에 저장되며, 그 머신에 전송이 설정된 경우에만 전송됩니다.",
   "45fa271ea0e1ac8e": "베타",
-  "7046af479d4dd003": "Read quota for the Antigravity CLI account on this environment. Google does not support third-party headless integrations on personal plans.",
   "16572fc8a96b5613": "Track Gemini usage",
   "3a678332fc7142f7": "사이드바 스레드를 프로젝트 폴더로 묶습니다. 고정된 스레드는 맨 위에, 다시 알림과 정리됨은 폴더 아래에 유지됩니다.",
   "e4e91d155cb6a9b4": "단순 사이드바(프로젝트별 그룹화)",
@@ -13651,5 +13650,6 @@
   "1d707b64e687d474": "Switch off an MCP server for a single thread to keep its context lean.",
   "355737797a31cd02": "{count, plural, one {Added an MCP server {count} time} other {Added an MCP server {count} times}}",
   "2db524023c752565": "{count, plural, one {Tried to add an MCP server {count} time} other {Tried to add an MCP server {count} times}}",
-  "6431bf6c33004272": "{name} skill"
+  "6431bf6c33004272": "{name} skill",
+  "eeebee42df3df52c": "Show the quota of the Antigravity CLI account on this environment."
 }

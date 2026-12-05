@@ -9251,7 +9251,6 @@
   "22c32b241be2f1cb": "Quando você pede, os agentes mostram um breve relatório sobre o Gustaf. Se você aprovar, ele é salvo na máquina do servidor e só é enviado se o envio estiver configurado nela.",
   "55c93a458a19d045": "Os agentes também relatam por conta própria os problemas do Gustaf que encontram, como uma ferramenta do Gustaf que falhou. Os relatórios são salvos na máquina do servidor e só são enviados se o envio estiver configurado nela.",
   "45fa271ea0e1ac8e": "Beta",
-  "7046af479d4dd003": "Read quota for the Antigravity CLI account on this environment. Google does not support third-party headless integrations on personal plans.",
   "16572fc8a96b5613": "Track Gemini usage",
   "3a678332fc7142f7": "Agrupa as threads da barra lateral em pastas de projeto. As threads fixadas ficam no topo, e Adiadas e Concluídas ficam abaixo das pastas.",
   "e4e91d155cb6a9b4": "Barra lateral sem graça (agrupar por projeto)",
@@ -13714,5 +13713,6 @@
   "1d707b64e687d474": "Switch off an MCP server for a single thread to keep its context lean.",
   "355737797a31cd02": "{count, plural, one {Added an MCP server {count} time} other {Added an MCP server {count} times}}",
   "2db524023c752565": "{count, plural, one {Tried to add an MCP server {count} time} other {Tried to add an MCP server {count} times}}",
-  "6431bf6c33004272": "{name} skill"
+  "6431bf6c33004272": "{name} skill",
+  "eeebee42df3df52c": "Show the quota of the Antigravity CLI account on this environment."
 }

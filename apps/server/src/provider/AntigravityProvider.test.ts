@@ -877,8 +877,8 @@ it.layer(makeLayerTest(true))("Antigravity periodic health checks", (it) => {
   );
 });
 
-it("keeps Antigravity CLI quota tracking disabled by default and validates imported buckets", () => {
-  expect(DEFAULT_SERVER_SETTINGS.antigravityCliQuotaTracking).toBe(false);
+it("tracks Antigravity CLI quota by default and validates imported buckets", () => {
+  expect(DEFAULT_SERVER_SETTINGS.antigravityCliQuotaTracking).toBe(true);
   expect(parseAntigravityCliQuota("Authentication required")).toEqual([]);
   const stdout = JSON.stringify({
     status: "SUCCESS",
