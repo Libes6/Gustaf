@@ -19,6 +19,8 @@ import {
   useUpdateScopedSettings,
 } from "./useScopedSettings";
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
+import { useServerConfigs } from "~/state/entities";
+import { usePrimaryEnvironmentId } from "~/state/environments";
 import { firstManagedDenial, usePrimaryManagedPolicy } from "~/state/managedPolicy";
 
 /** Features still settling in. */
@@ -169,6 +171,17 @@ function GuestLinksRow() {
       : [primaryPolicy],
     (policy) => managedCapabilityDenial(policy, "connect", messages),
   );
+  const serverConfigs = useServerConfigs();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const targets = scope
+    ? scope.connectedEnvironments.map((environment) => environment.serverConfig)
+    : [primaryEnvironmentId ? serverConfigs.get(primaryEnvironmentId) : undefined];
+  // A build without T3 Connect cannot host guests; the row stays while on so it can be turned off.
+  if (
+    !settings.guestSharingEnabled &&
+    !targets.some((config) => config?.environment.capabilities.guestLinks === true)
+  )
+    return null;
   return (
     <SettingsRow
       serverScoped
