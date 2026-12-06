@@ -10,7 +10,8 @@ import {
   type ScopedThreadRef,
   type ThreadGuestShare,
 } from "@t3tools/contracts";
-import { msg, T, useGT } from "gt-react";
+import { guestShareCreateErrorMessage } from "@t3tools/client-runtime/contract-labels";
+import { msg, T, useGT, useMessages } from "gt-react";
 import { CheckIcon, CopyIcon, UserIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -87,6 +88,7 @@ function GuestShareDialog({
     },
   });
   const [state, setState] = useState<CreateState>({ status: "idle" });
+  const messages = useMessages();
 
   const create = async () => {
     setState({ status: "creating" });
@@ -105,7 +107,9 @@ function GuestShareDialog({
     const error = squashAtomCommandFailure(result);
     setState({
       status: "failed",
-      message: error instanceof Error ? error.message : gt("Could not create a guest link."),
+      message:
+        guestShareCreateErrorMessage(error, messages) ??
+        (error instanceof Error ? error.message : gt("Could not create a guest link.")),
     });
   };
 
