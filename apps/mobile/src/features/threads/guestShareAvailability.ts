@@ -5,6 +5,9 @@ export function canShareWithGuest(
   config:
     | {
         readonly settings: Pick<ServerConfig["settings"], "guestSharingEnabled">;
+        readonly environment: {
+          readonly capabilities: Pick<ServerConfig["environment"]["capabilities"], "guestLinks">;
+        };
         readonly managedPolicy?: ServerConfig["managedPolicy"];
       }
     | undefined,
@@ -12,6 +15,7 @@ export function canShareWithGuest(
   return (
     permitted &&
     config?.settings.guestSharingEnabled === true &&
+    config.environment.capabilities.guestLinks === true &&
     managedCapabilityDenial(config.managedPolicy, "connect") === undefined
   );
 }

@@ -6,6 +6,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, ThreadGuestShare, ThreadId } from "@t3tools/contracts";
+import { guestShareCreateErrorMessage } from "@t3tools/client-runtime/contract-labels";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import * as DateTime from "effect/DateTime";
 import { useMemo, useState } from "react";
@@ -100,7 +101,9 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
     const error = squashAtomCommandFailure(result);
     setState({
       status: "failed",
-      message: error instanceof Error ? error.message : gt("Could not create a guest link."),
+      message:
+        guestShareCreateErrorMessage(error, m) ??
+        (error instanceof Error ? error.message : gt("Could not create a guest link.")),
     });
   };
 

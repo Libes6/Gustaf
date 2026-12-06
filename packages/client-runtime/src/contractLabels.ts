@@ -4,6 +4,7 @@
  */
 import {
   type BrowserImportFailureReason,
+  GuestShareCreateError,
   isRuntimeModeAbove,
   managedCapabilityDenial as contractsManagedCapabilityDenial,
   managedUpdatesDenial as contractsManagedUpdatesDenial,
@@ -15,6 +16,7 @@ import {
   worktreeSetupStageLabel as contractsWorktreeSetupStageLabel,
 } from "@t3tools/contracts";
 import type { IdleCompactionMode } from "@t3tools/contracts/settings";
+import * as Schema from "effect/Schema";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
@@ -300,4 +302,23 @@ export function sourceControlInstallHintText(
 ): string {
   const known = INSTALL_HINTS.find((entry) => mFallback(entry) === hint);
   return known === undefined ? hint : resolve(known);
+}
+
+const GUEST_SHARE_CREATE_ERROR_LABELS: Record<GuestShareCreateError["reason"], string> = {
+  disabled: msg("Guest links are off. Turn them on in Settings > Labs."),
+  connect_unavailable: msg("Guest links need a running T3 Connect tunnel."),
+  thread_unavailable: msg("This thread cannot be shared."),
+  read_failed: msg("Failed to read the shared thread."),
+  changed: msg("The guest link changed while it was being created."),
+};
+const isGuestShareCreateError = Schema.is(GuestShareCreateError);
+
+/** The server's reason a guest link was refused, in the UI language; undefined for other errors. */
+export function guestShareCreateErrorMessage(
+  error: unknown,
+  resolve: MFunctionType = mFallback,
+): string | undefined {
+  return isGuestShareCreateError(error)
+    ? resolve(GUEST_SHARE_CREATE_ERROR_LABELS[error.reason])
+    : undefined;
 }
