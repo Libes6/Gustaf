@@ -64,6 +64,7 @@ import {
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
+  BookOpenIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
   TrophyIcon,
@@ -1831,6 +1832,17 @@ function OpenCommandPaletteDialog(props: {
     shortcutCommand: "usage.open",
     run: async () => {
       await navigate({ to: "/usage" });
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:guides",
+    searchTerms: ["guides", "help", "getting started"],
+    title: gt("Open guides"),
+    icon: <BookOpenIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/guides" });
     },
   });
 

@@ -202,11 +202,9 @@ need it.
 
 ## Track Antigravity CLI quotas
 
-Enable **Settings → Labs → Track Gemini usage** for the environment running the official
-Antigravity CLI. It is off by default. The report belongs to the account signed in through
-the CLI itself. It appears under **Usage → Limits** and in thread details for the default
-Antigravity instance. Google does not support embedding headless CLI calls in third-party
-applications on personal plans.
+**Settings → Labs → Track Gemini usage** is on by default for environments running the official
+Antigravity CLI. The report belongs to the account signed in through the CLI itself. It appears
+under **Usage → Limits** and in thread details for the default Antigravity instance.
 
 ## Connect an HTTP quota source
 

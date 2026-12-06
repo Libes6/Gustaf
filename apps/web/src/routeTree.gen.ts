@@ -24,6 +24,7 @@ import { Route as ChatSettingsRouteImport } from './routes/_chat.settings'
 import { Route as ChatPullRequestsRouteImport } from './routes/_chat.pull-requests'
 import { Route as ChatNewRouteImport } from './routes/_chat.new'
 import { Route as ChatIssuesRouteImport } from './routes/_chat.issues'
+import { Route as ChatGuidesRouteImport } from './routes/_chat.guides'
 import { Route as ChatAchievementsRouteImport } from './routes/_chat.achievements'
 import { Route as ThreadsEnvironmentIdThreadIdRouteImport } from './routes/threads.$environmentId.$threadId'
 import { Route as ChatSettingsWorktreesRouteImport } from './routes/_chat.settings.worktrees'
@@ -135,6 +136,11 @@ const ChatNewRoute = ChatNewRouteImport.update({
 const ChatIssuesRoute = ChatIssuesRouteImport.update({
   id: '/issues',
   path: '/issues',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatGuidesRoute = ChatGuidesRouteImport.update({
+  id: '/guides',
+  path: '/guides',
   getParentRoute: () => ChatRoute,
 } as any)
 const ChatAchievementsRoute = ChatAchievementsRouteImport.update({
@@ -347,6 +353,7 @@ export interface FileRoutesByFullPath {
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
   '/achievements': typeof ChatAchievementsRoute
+  '/guides': typeof ChatGuidesRoute
   '/issues': typeof ChatIssuesRoute
   '/new': typeof ChatNewRoute
   '/pull-requests': typeof ChatPullRequestsRoute
@@ -400,6 +407,7 @@ export interface FileRoutesByTo {
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
   '/achievements': typeof ChatAchievementsRoute
+  '/guides': typeof ChatGuidesRoute
   '/issues': typeof ChatIssuesRoute
   '/new': typeof ChatNewRoute
   '/pull-requests': typeof ChatPullRequestsRoute
@@ -456,6 +464,7 @@ export interface FileRoutesById {
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
   '/_chat/achievements': typeof ChatAchievementsRoute
+  '/_chat/guides': typeof ChatGuidesRoute
   '/_chat/issues': typeof ChatIssuesRoute
   '/_chat/new': typeof ChatNewRoute
   '/_chat/pull-requests': typeof ChatPullRequestsRoute
@@ -513,6 +522,7 @@ export interface FileRouteTypes {
     | '/pair'
     | '/welcome'
     | '/achievements'
+    | '/guides'
     | '/issues'
     | '/new'
     | '/pull-requests'
@@ -566,6 +576,7 @@ export interface FileRouteTypes {
     | '/pair'
     | '/welcome'
     | '/achievements'
+    | '/guides'
     | '/issues'
     | '/new'
     | '/pull-requests'
@@ -621,6 +632,7 @@ export interface FileRouteTypes {
     | '/pair'
     | '/welcome'
     | '/_chat/achievements'
+    | '/_chat/guides'
     | '/_chat/issues'
     | '/_chat/new'
     | '/_chat/pull-requests'
@@ -785,6 +797,13 @@ declare module '@tanstack/react-router' {
       path: '/issues'
       fullPath: '/issues'
       preLoaderRoute: typeof ChatIssuesRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/guides': {
+      id: '/_chat/guides'
+      path: '/guides'
+      fullPath: '/guides'
+      preLoaderRoute: typeof ChatGuidesRouteImport
       parentRoute: typeof ChatRoute
     }
     '/_chat/achievements': {
@@ -1134,6 +1153,7 @@ const ChatSettingsRouteWithChildren = ChatSettingsRoute._addFileChildren(
 
 interface ChatRouteChildren {
   ChatAchievementsRoute: typeof ChatAchievementsRoute
+  ChatGuidesRoute: typeof ChatGuidesRoute
   ChatIssuesRoute: typeof ChatIssuesRoute
   ChatNewRoute: typeof ChatNewRoute
   ChatPullRequestsRoute: typeof ChatPullRequestsRoute
@@ -1148,6 +1168,7 @@ interface ChatRouteChildren {
 
 const ChatRouteChildren: ChatRouteChildren = {
   ChatAchievementsRoute: ChatAchievementsRoute,
+  ChatGuidesRoute: ChatGuidesRoute,
   ChatIssuesRoute: ChatIssuesRoute,
   ChatNewRoute: ChatNewRoute,
   ChatPullRequestsRoute: ChatPullRequestsRoute,

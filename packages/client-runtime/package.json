@@ -235,6 +235,10 @@
       "types": "./src/state/achievements.ts",
       "default": "./src/state/achievements.ts"
     },
+    "./state/guides": {
+      "types": "./src/state/guides.ts",
+      "default": "./src/state/guides.ts"
+    },
     "./state/auth": {
       "types": "./src/state/auth.ts",
       "default": "./src/state/auth.ts"

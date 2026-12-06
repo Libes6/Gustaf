@@ -29,8 +29,15 @@ describe("achievement cards", () => {
       artName: null,
       progress: null,
       tryIt: null,
+      guideId: null,
     });
     expect(card("touch_grass", [["touch_grass", 1]]).secret).toBe(false);
+  });
+
+  it("links to a guide only for a locked achievement with a guide", () => {
+    expect(card("mobile_paired").guideId).toBe("phone");
+    expect(card("mobile_paired", [["mobile_paired", 1]]).guideId).toBeNull();
+    expect(card("voice_input").guideId).toBeNull();
   });
 
   it("shows the earned token tier and what the next one takes", () => {

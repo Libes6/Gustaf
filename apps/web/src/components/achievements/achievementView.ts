@@ -2,6 +2,7 @@ import {
   achievementArtName,
   type AchievementState,
 } from "@t3tools/client-runtime/state/achievements";
+import { GUIDE_CATALOG, type Guide, type GuideId } from "@t3tools/client-runtime/state/guides";
 import { type AchievementCategory, type AchievementId } from "@t3tools/contracts";
 
 export type AchievementSettingsRoute =
@@ -9,6 +10,8 @@ export type AchievementSettingsRoute =
   | "/settings/providers"
   | "/settings/scheduled-tasks"
   | "/settings/voice";
+
+const guides: readonly Guide[] = GUIDE_CATALOG;
 
 const SETTINGS_ROUTE: Partial<Record<AchievementId, AchievementSettingsRoute>> = {
   mobile_paired: "/settings/connections",
@@ -44,6 +47,7 @@ export interface AchievementCardModel {
     readonly value: number;
     readonly goal: number;
   } | null;
+  readonly guideId: GuideId | null;
   readonly tryIt: AchievementSettingsRoute | null;
 }
 
@@ -65,6 +69,10 @@ export function achievementCardModel(state: AchievementState): AchievementCardMo
     progress:
       !secret && unit !== null && state.progress !== null && goal !== null
         ? { unit, value: state.progress, goal }
+        : null,
+    guideId:
+      locked && !secret
+        ? (guides.find((guide) => guide.achievementId === state.definition.id)?.id ?? null)
         : null,
     tryIt: locked && !secret ? (SETTINGS_ROUTE[state.definition.id] ?? null) : null,
   };
