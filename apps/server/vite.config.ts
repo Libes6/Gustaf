@@ -118,9 +118,14 @@ export default mergeConfig(
           : ["src/bin.ts", "src/claude-history-worker.ts", "src/process-launcher.ts"],
       outDir: packBootstrap ? "dist-exe" : packExecutable ? cliAssetDir : "dist",
       sourcemap: !packExecutable,
+      minify: true,
       clean: true,
       // SEA can only resolve built-ins; keep dynamic imports inside each emitted module.
-      ...(packExecutable ? { outputOptions: { codeSplitting: false } } : {}),
+      outputOptions: {
+        charset: "ascii",
+        keepNames: true,
+        ...(packExecutable ? { codeSplitting: false } : {}),
+      },
       ...(packMode === "1"
         ? {
             exe: {

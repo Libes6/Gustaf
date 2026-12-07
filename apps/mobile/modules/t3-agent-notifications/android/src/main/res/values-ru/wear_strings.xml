@@ -1,0 +1,13 @@
+<resources>
+  <string name="agent_open_on_phone">Открыть на телефоне</string>
+  <string name="wear_address">IP:порт</string>
+  <string name="wear_code">Шестизначный код</string>
+  <string name="wear_pair">Сопряжение с часами</string>
+  <string name="wear_install">Установка на часы</string>
+  <string name="wear_pair_help">На часах откройте беспроводную отладку и выберите сопряжение нового устройства. Введите адрес и код с этого экрана.</string>
+  <string name="wear_connect_help">Введите IP и порт с основного экрана беспроводной отладки на часах.</string>
+  <string name="wear_paired">Уже сопряжены</string>
+  <string name="wear_not_watch">Выбранное устройство не является часами Wear OS.</string>
+  <string name="wear_done">Gustaf установлен. Беспроводную отладку можно выключить.</string>
+  <string name="wear_failed">Ошибка установки: %1$s</string>
+</resources>

@@ -169,3 +169,11 @@ localhost; use an address its worker can reach.
 The connected Gustaf server manages the device hub and agent tools on its own machine and configured SSH hosts. Required versions install automatically the next time those tools are used. In Settings → Devices, select a version and choose **Check versions** to read installed versions without installing tools or starting devices.
 
 To receive newer tool versions on a remote environment, update that environment's Gustaf server. Updating only the browser or mobile app does not update the remote server. An offline host keeps its installed files, but an update needs network access before device support can start; Gustaf does not fall back to an older version. Reconnect the host and use Retry if installation fails. Existing device and agent-access settings are preserved.
+
+## Install Gustaf on a Wear OS watch
+
+Install the Android APK from the Gustaf GitHub release on your phone. Connect the phone and watch to the same Wi-Fi network. In the watch developer options, turn on wireless debugging and open the pairing-code screen.
+
+On the phone, open **Settings → About → Install on Wear OS watch**. Enter the pairing address and six-digit code shown on the watch. Then enter the connection address from the main wireless debugging screen. The two ports can differ. Once installation completes, you can turn off wireless debugging. For updates, enable it again and select **Already paired**.
+
+Keep Gustaf running on the connected phone. Open Gustaf on the watch to see threads from the environments connected on the phone. Use **Next** to see more threads or **Refresh** to reload the list. Tap a thread to read its six most recent messages. Type a reply or tap **Dictate** and speak into your watch. Review the text and tap **Send**. The phone queues the message for that thread.

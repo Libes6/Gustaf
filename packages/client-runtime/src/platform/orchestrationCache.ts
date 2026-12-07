@@ -11,7 +11,7 @@ import * as Schema from "effect/Schema";
 
 export const ORCHESTRATION_CACHE_SCHEMA_VERSION = 3 as const;
 // Older caches may contain human turns that bypassed server history budgets.
-export const ORCHESTRATION_THREAD_CACHE_SCHEMA_VERSION = 5 as const;
+export const ORCHESTRATION_THREAD_CACHE_SCHEMA_VERSION = 7 as const;
 
 /**
  * The server snapshot the cached rows descend from. Written only for rows that have one, so a
@@ -35,7 +35,7 @@ export const StoredOrchestrationShellSnapshot = Schema.Struct({
 });
 
 export const StoredOrchestrationThreadSnapshot = Schema.Struct({
-  schemaVersion: Schema.Literal(ORCHESTRATION_THREAD_CACHE_SCHEMA_VERSION),
+  schemaVersion: Schema.Literals([5, ORCHESTRATION_THREAD_CACHE_SCHEMA_VERSION]),
   environmentId: EnvironmentId,
   threadId: ThreadId,
   snapshot: OrchestrationV2ThreadDetailSnapshot.mapFields((fields) => ({

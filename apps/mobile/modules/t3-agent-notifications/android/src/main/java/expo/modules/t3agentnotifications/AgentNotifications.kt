@@ -178,14 +178,22 @@ object AgentNotifications {
     val body = data["alert_body"].orEmpty().take(608)
     val id = alertId.hashCode()
     val group = data["alert_group"]?.takeIf { it.isNotBlank() } ?: ALERT_TAG
-    val notification = base(context, ALERT_CHANNEL)
+    val openThread = contentIntent(context, scheme, data["alert_path"], id)
+    val builder = base(context, ALERT_CHANNEL)
       .setContentTitle(title).setContentText(body)
       .setStyle(NotificationCompat.BigTextStyle().bigText(body))
       .setAutoCancel(true)
       .setGroup(group)
-      .setContentIntent(contentIntent(context, scheme, data["alert_path"], id))
-      .build()
-    manager(context).notify(ALERT_TAG, id, notification)
+      .setContentIntent(openThread)
+    if (openThread != null && data["alert_path"]?.startsWith("/threads/") == true) {
+      val action = NotificationCompat.Action.Builder(
+        R.drawable.agent_activity_mark,
+        context.getString(R.string.agent_open_on_phone),
+        openThread
+      ).build()
+      builder.extend(NotificationCompat.WearableExtender().addAction(action))
+    }
+    manager(context).notify(ALERT_TAG, id, builder.build())
     val children = manager(context).activeNotifications.filter {
       it.tag == ALERT_TAG && it.notification.group == group
     }

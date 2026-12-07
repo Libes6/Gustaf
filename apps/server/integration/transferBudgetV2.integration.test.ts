@@ -102,8 +102,14 @@ const CLIENT_BOUNDED_OPT_INS = {
   dedupeBodies: "1",
   compactIds: "1",
   deferWork: "1",
+  deferTurns: "1",
+  pruneOffWindowMessages: "1",
 } satisfies Required<typeof EnvironmentOrchestrationThreadBoundedSnapshotQuery.Type>;
-const CLIENT_HISTORY_OPT_INS = { compactIds: "1", deferWork: "1" } satisfies Required<
+const CLIENT_HISTORY_OPT_INS = {
+  compactIds: "1",
+  deferWork: "1",
+  deferTurns: "1",
+} satisfies Required<
   Omit<typeof EnvironmentOrchestrationThreadHistoryQuery.Type, "cursor" | "throughEntryId" | "view">
 >;
 const CLIENT_SHELL_OPT_INS = {
@@ -114,6 +120,8 @@ const CLIENT_THREAD_SUBSCRIPTION = {
   requestCompletionMarker: true,
   acceptBoundedSnapshot: true,
   acceptDeferredWork: true,
+  acceptDeferredTurns: true,
+  acceptPrunedOffWindowMessages: true,
   acceptCompactTurnItems: true,
   acceptCompactIds: true,
   acceptDedupedBodies: true,

@@ -56,6 +56,7 @@ import {
   isActiveHistoryRequestCursor,
   mergeOlderHistoryIntoProjection,
   mergeOlderSubagentsIntoProjection,
+  mergeRestoredHistoryMessagesIntoProjection,
   type ThreadHistoryMeta,
 } from "./threadHistoryMerge.ts";
 import * as ThreadSnapshotLoader from "./threadSnapshotHttp.ts";
@@ -897,15 +898,19 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
                   {
                     ...latest,
                     data: Option.some(
-                      mergeOlderSubagentsIntoProjection(
-                        mergeOlderHistoryIntoProjection(
-                          latest.data.value,
-                          page.items,
-                          workAnchorId === undefined
-                            ? undefined
-                            : { anchorId: workAnchorId, nextCursor: page.nextCursor },
+                      mergeRestoredHistoryMessagesIntoProjection(
+                        mergeOlderSubagentsIntoProjection(
+                          mergeOlderHistoryIntoProjection(
+                            latest.data.value,
+                            page.items,
+                            workAnchorId === undefined
+                              ? undefined
+                              : { anchorId: workAnchorId, nextCursor: page.nextCursor },
+                          ),
+                          page.subagents,
                         ),
-                        page.subagents,
+                        page.items,
+                        page.messages,
                       ),
                     ),
                     status:
@@ -1183,8 +1188,10 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
             ? {
                 acceptBoundedSnapshot: true as const,
                 acceptDeferredWork: true as const,
+                acceptDeferredTurns: true as const,
                 acceptCompactTurnItems: true as const,
                 acceptCompactIds: true as const,
+                acceptPrunedOffWindowMessages: true as const,
               }
             : {}),
           acceptDedupedBodies: true as const,
@@ -1308,6 +1315,7 @@ export function createEnvironmentThreadStateAtoms<R, E>(
 
 export * from "./archivedThreads.ts";
 export * from "./checkpointDiff.ts";
+export { ThreadSnapshotLoader };
 export * as BoundedThreadSnapshotLoader from "./boundedThreadSnapshotHttp.ts";
 export * as ThreadHistoryController from "./threadHistoryController.ts";
 export type { ThreadHistoryLoadEarlierResult } from "./threadHistoryController.ts";

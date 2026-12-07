@@ -3,6 +3,13 @@ import { requireOptionalNativeModule } from "expo";
 import { Linking, Platform } from "react-native";
 
 interface AndroidAgentNotifications {
+  addListener(
+    event: "wearRequest",
+    listener: (event: { key: string; payload: string }) => void,
+  ): { remove(): void };
+  completeWearRequest(key: string, response: string): void;
+  hasWearInstaller?(): boolean;
+  openWearInstaller?(): void;
   configure(deviceId: string, userId: string, scheme: string, ongoingEnabled: boolean): void;
   clear(): void;
   setThreadOnScreen?(path: string | null): void;
@@ -55,3 +62,9 @@ export async function openAndroidLiveUpdateSettings(): Promise<void> {
     await Linking.openSettings();
   }
 }
+
+export const openWearInstaller = native?.hasWearInstaller?.()
+  ? () => native.openWearInstaller?.()
+  : null;
+
+export const wearSessionSync = native?.completeWearRequest ? native : null;

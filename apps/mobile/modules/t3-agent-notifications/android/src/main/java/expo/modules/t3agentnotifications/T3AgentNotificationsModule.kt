@@ -4,12 +4,37 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
+import com.google.android.gms.wearable.Wearable
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 class T3AgentNotificationsModule : Module() {
+  private val pending = java.util.concurrent.ConcurrentHashMap<String, com.google.android.gms.tasks.TaskCompletionSource<ByteArray>>()
+  private val rpc = com.google.android.gms.wearable.MessageClient.RpcService { _, _, bytes ->
+    val key = java.util.UUID.randomUUID().toString()
+    val result = com.google.android.gms.tasks.TaskCompletionSource<ByteArray>()
+    pending[key] = result
+    sendEvent("wearRequest", mapOf("key" to key, "payload" to bytes.toString(Charsets.UTF_8)))
+    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+      pending.remove(key)?.trySetResult("{}".toByteArray())
+    }, 15000)
+    result.task
+  }
+
   override fun definition() = ModuleDefinition {
     Name("T3AgentNotifications")
+
+    Events("wearRequest")
+    OnCreate {
+      appContext.reactContext?.let { Wearable.getMessageClient(it).addRpcService(rpc, "/gustaf/sessions") }
+    }
+    OnDestroy {
+      appContext.reactContext?.let { Wearable.getMessageClient(it).removeRpcService(rpc) }
+    }
+    Function("completeWearRequest") { key: String, response: String ->
+      pending.remove(key)?.trySetResult(response.toByteArray())
+      Unit
+    }
 
     Function("configure") {
         deviceId: String,
@@ -19,6 +44,16 @@ class T3AgentNotificationsModule : Module() {
       ->
       appContext.reactContext?.let {
         AgentNotifications.configure(it, deviceId, userId, scheme, ongoingEnabled)
+      }
+    }
+
+    Function("hasWearInstaller") {
+      appContext.reactContext?.assets?.list("")?.contains("gustaf-wear.apk") == true
+    }
+
+    Function("openWearInstaller") {
+      appContext.currentActivity?.let { activity ->
+        activity.runOnUiThread { WearInstaller(activity).open() }
       }
     }
 

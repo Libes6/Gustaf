@@ -1,0 +1,16 @@
+<resources>
+  <string name="unavailable">Open Gustaf on your connected phone and retry</string>
+  <string name="refresh">Refresh</string>
+  <string name="loading">Loading…</string>
+  <string name="sessions">Sessions: %1$d</string>
+  <string name="more">Next</string>
+  <string name="previous">Back</string>
+  <string name="reply">Reply</string>
+  <string name="send">Send</string>
+  <string name="queued">Queued on phone</string>
+  <string name="you">You</string>
+  <string name="assistant">Assistant</string>
+  <string name="empty">No messages yet</string>
+  <string name="dictate">Dictate</string>
+  <string name="voice_unavailable">Voice input unavailable</string>
+</resources>

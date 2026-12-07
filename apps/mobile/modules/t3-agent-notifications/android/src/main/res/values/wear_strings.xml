@@ -1,0 +1,13 @@
+<resources>
+  <string name="agent_open_on_phone">Open on phone</string>
+  <string name="wear_address">IP:port</string>
+  <string name="wear_code">6-digit pairing code</string>
+  <string name="wear_pair">Pair watch</string>
+  <string name="wear_install">Install on watch</string>
+  <string name="wear_pair_help">On the watch, open Wireless debugging and select Pair new device. Enter its pairing address and code.</string>
+  <string name="wear_connect_help">Enter the IP and port from the main Wireless debugging screen on the watch.</string>
+  <string name="wear_paired">Already paired</string>
+  <string name="wear_not_watch">Selected device is not a Wear OS watch.</string>
+  <string name="wear_done">Gustaf installed. You can turn off wireless debugging.</string>
+  <string name="wear_failed">Installation failed: %1$s</string>
+</resources>

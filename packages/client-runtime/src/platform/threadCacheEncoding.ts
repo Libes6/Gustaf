@@ -14,7 +14,7 @@ import {
 } from "./orchestrationCache.ts";
 
 // Keep the full format for web/desktop; older clients discard compact records.
-export const COMPACT_THREAD_CACHE_SCHEMA_VERSION = 6 as const;
+export const COMPACT_THREAD_CACHE_SCHEMA_VERSION = 8 as const;
 
 /**
  * A thread followed live keeps every item it streams, so its projection can grow
@@ -26,7 +26,7 @@ const ROWS_PER_CHUNK = 32;
 
 const StoredCompactThreadSnapshot = StoredOrchestrationThreadSnapshot.mapFields((fields) => ({
   ...fields,
-  schemaVersion: Schema.Literal(COMPACT_THREAD_CACHE_SCHEMA_VERSION),
+  schemaVersion: Schema.Literals([6, COMPACT_THREAD_CACHE_SCHEMA_VERSION]),
   snapshot: fields.snapshot.mapFields((snapshotFields) => ({
     ...snapshotFields,
     // Required metadata prevents partial compact records from masquerading as full ones.
@@ -222,7 +222,8 @@ export function makeStoredThreadSnapshotEncoder(options: {
 
 export const decodeStoredThreadSnapshot = Effect.fn("ThreadCache.decode")(function* (raw: string) {
   const stored = yield* decodeCompatible(raw);
-  if (stored.schemaVersion !== COMPACT_THREAD_CACHE_SCHEMA_VERSION) return stored;
+  if (stored.schemaVersion !== 6 && stored.schemaVersion !== COMPACT_THREAD_CACHE_SCHEMA_VERSION)
+    return stored;
   const { turnItemsOmitLocalVisible, turnItemCount, visibleTurnItemCount, ...snapshot } =
     stored.snapshot;
   const { projection } = snapshot;

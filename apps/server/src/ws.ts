@@ -846,6 +846,8 @@ function readSettingsClient(url: URL) {
 function shouldUseBoundedThreadSnapshot(input: {
   readonly acceptBoundedSnapshot?: boolean;
   readonly acceptDeferredWork?: boolean;
+  readonly acceptDeferredTurns?: boolean;
+  readonly acceptPrunedOffWindowMessages?: boolean;
 }): boolean {
   return input.acceptBoundedSnapshot === true;
 }
@@ -951,6 +953,8 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
     readonly requestCompletionMarker?: boolean;
     readonly acceptBoundedSnapshot?: boolean;
     readonly acceptDeferredWork?: boolean;
+    readonly acceptDeferredTurns?: boolean;
+    readonly acceptPrunedOffWindowMessages?: boolean;
     readonly acceptCompactTurnItems?: boolean;
     readonly acceptDedupedBodies?: boolean;
     readonly acceptCompactIds?: boolean;
@@ -1034,7 +1038,10 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
         useBoundedSnapshot
           ? threadManagement.getThreadSnapshotWindow(input.threadId, {
               rowLimit: THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
-              deferWork: input.acceptDeferredWork === true,
+              deferWork:
+                input.acceptDeferredWork === true &&
+                (input.acceptDeferredTurns === true ? "turn" : true),
+              pruneOffWindowMessages: input.acceptPrunedOffWindowMessages === true,
               userTurnLimit: THREAD_HISTORY_PAGE_POLICY.maxUserTurns,
             })
           : threadManagement.getThreadSnapshot(input.threadId)
@@ -1052,6 +1059,7 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
       const snapshotItem = useBoundedSnapshot
         ? buildBoundedThreadStreamSnapshot({
             ...snapshot,
+            pruneOffWindowMessages: input.acceptPrunedOffWindowMessages === true,
             compactTurnItems: input.acceptCompactTurnItems === true,
             dedupeBodies,
             compactIds: input.acceptCompactIds === true,
@@ -2252,6 +2260,7 @@ export const layerWsRpc = (
               threadManagement
                 .getThreadSnapshotWindow(input.threadId, {
                   rowLimit: THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
+                  pruneOffWindowMessages: input.acceptPrunedOffWindowMessages === true,
                 })
                 .pipe(
                   Effect.map(
@@ -2259,6 +2268,7 @@ export const layerWsRpc = (
                       buildBoundedThreadProjection({
                         projection: projectThreadProjectionForWire(snapshot.projection),
                         snapshotSequence: snapshot.snapshotSequence,
+                        pruneOffWindowMessages: input.acceptPrunedOffWindowMessages === true,
                       }).projection,
                   ),
                   Effect.mapError(

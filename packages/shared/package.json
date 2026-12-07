@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./turnFoldReplies": {
+      "types": "./src/turnFoldReplies.ts",
+      "default": "./src/turnFoldReplies.ts"
+    },
     "./png": {
       "types": "./src/png.ts",
       "import": "./src/png.ts"

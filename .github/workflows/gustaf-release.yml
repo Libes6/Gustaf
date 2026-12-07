@@ -180,6 +180,13 @@ jobs:
         # replace the generated project's debug signing for the release variant.
         run: |
           set -euo pipefail
+          GUSTAF_VERSION_CODE="${{ steps.version.outputs.code }}" ./gradlew -p ../../wear assembleRelease --no-daemon \
+            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/gustaf-release.p12" \
+            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEYSTORE_PASSWORD"
+          mkdir -p app/src/main/assets
+          cp ../../wear/build/outputs/apk/release/gustaf-wear-release.apk app/src/main/assets/gustaf-wear.apk
           ./gradlew :app:assembleRelease --no-daemon \
             -PreactNativeArchitectures=arm64-v8a,armeabi-v7a \
             -Pandroid.injected.signing.store.file="$RUNNER_TEMP/gustaf-release.p12" \
@@ -194,6 +201,8 @@ jobs:
           set -euo pipefail
           build_tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
           mkdir dist
+          watch_apk="dist/Gustaf-$VERSION_NAME-WearOS.apk"
+          cp apps/mobile/android/app/src/main/assets/gustaf-wear.apk "$watch_apk"
           apk="dist/Gustaf-$VERSION_NAME-Android.apk"
           cp apps/mobile/android/app/build/outputs/apk/release/app-release.apk "$apk"
 
@@ -205,6 +214,14 @@ jobs:
             echo "::error::APK is not signed with the release key only. Signer digests: ${digests:-none}"
             exit 1
           fi
+
+          watch_certs=$("$build_tools/apksigner" verify --print-certs "$watch_apk")
+          watch_digest=$(sed -n -E 's/^.*certificate SHA-256 digest: //p' <<< "$watch_certs" | sort -u)
+          test "$watch_digest" = "$expected"
+          watch_badging=$("$build_tools/aapt2" dump badging "$watch_apk")
+          grep -qF "package: name='$ANDROID_PACKAGE' versionCode='$VERSION_CODE' versionName='$VERSION_NAME'" <<< "$watch_badging"
+          grep -qF "uses-feature: name='android.hardware.type.watch'" <<< "$watch_badging"
+          unzip -p "$apk" assets/gustaf-wear.apk | cmp - "$watch_apk"
 
           badging=$("$build_tools/aapt2" dump badging "$apk")
           grep -qF "package: name='$ANDROID_PACKAGE' versionCode='$VERSION_CODE' versionName='$VERSION_NAME'" <<< "$badging" || {

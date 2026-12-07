@@ -171,47 +171,27 @@ it.layer(NodeServices.layer)("external package dependency closure", (it) => {
 });
 
 describe("findInlinedExternalPackages", () => {
-  const region = (path: string) => `//#region ${path}
-var x = 1;
-//#endregion
-`;
-
   it("flags an external package that was inlined", () => {
-    const source =
-      region("../../node_modules/.pnpm/node-addon-api@7.1.1/node_modules/node-addon-api/index.js") +
-      region(
-        "../../node_modules/.pnpm/node-gyp-build-optional-packages@5.2.2/node_modules/node-gyp-build-optional-packages/index.js",
-      );
+    const source = [
+      "../../node_modules/.pnpm/node-addon-api@7.1.1/node_modules/node-addon-api/index.js",
+      "../../node_modules/.pnpm/node-gyp-build-optional-packages@5.2.2/node_modules/node-gyp-build-optional-packages/index.js",
+    ];
     const result = findInlinedExternalPackages(source);
 
     assert.deepStrictEqual(result.inlined, ["node-addon-api", "node-gyp-build-optional-packages"]);
-    assert.strictEqual(result.regionCount, 2);
+    assert.strictEqual(result.moduleCount, 2);
   });
 
   it("reports the packages that were inlined, not just the violations", () => {
-    const source =
-      region("../../node_modules/.pnpm/effect@4.0.0/node_modules/effect/dist/index.js") +
-      region("../../node_modules/.pnpm/yaml@2.4.0/node_modules/yaml/dist/index.js") +
-      region("../../src/server/main.ts");
+    const source = [
+      "../../node_modules/.pnpm/effect@4.0.0/node_modules/effect/dist/index.js",
+      "../../node_modules/.pnpm/yaml@2.4.0/node_modules/yaml/dist/index.js",
+      "../../src/server/main.ts",
+    ];
     const result = findInlinedExternalPackages(source);
 
     assert.deepStrictEqual(result.inlinedPackages, ["effect", "yaml"]);
     assert.deepStrictEqual(result.inlined, []);
-  });
-
-  it("reads the plain `// <path>` markers newer Rolldown emits", () => {
-    const source = [
-      "// \0rolldown/runtime.js",
-      "var x = 1;",
-      "// ../../node_modules/.pnpm/node-addon-api@7.1.1/node_modules/node-addon-api/index.js",
-      "var y = 2; // trailing comment",
-      "// ../../src/server/main.ts",
-      "",
-    ].join("\n");
-    const result = findInlinedExternalPackages(source);
-
-    assert.strictEqual(result.regionCount, 3);
-    assert.deepStrictEqual(result.inlined, ["node-addon-api"]);
   });
 });
 

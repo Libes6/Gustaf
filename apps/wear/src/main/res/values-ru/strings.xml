@@ -1,0 +1,16 @@
+<resources>
+  <string name="unavailable">Откройте Gustaf на подключённом телефоне и повторите</string>
+  <string name="refresh">Обновить</string>
+  <string name="loading">Загрузка…</string>
+  <string name="sessions">Сессий: %1$d</string>
+  <string name="more">Дальше</string>
+  <string name="previous">Назад</string>
+  <string name="reply">Ответ</string>
+  <string name="send">Отправить</string>
+  <string name="queued">В очереди на телефоне</string>
+  <string name="you">Вы</string>
+  <string name="assistant">Ассистент</string>
+  <string name="empty">Пока нет сообщений</string>
+  <string name="dictate">Продиктовать</string>
+  <string name="voice_unavailable">Голосовой ввод недоступен</string>
+</resources>

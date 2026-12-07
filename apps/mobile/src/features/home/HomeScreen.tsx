@@ -29,6 +29,7 @@ import {
 } from "react";
 import {
   Platform,
+  Pressable,
   ScrollView,
   useWindowDimensions,
   View,
@@ -48,6 +49,10 @@ import {
   deriveCenteredContentHorizontalPadding,
 } from "../../lib/layout";
 import { EmptyState } from "../../components/ui/EmptyState";
+import { SymbolView } from "../../components/ui/AppSymbol";
+import { AppText } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
+import { CustomSnoozeSheet } from "../threads/CustomSnoozeSheet";
 import { FloatingActionButton } from "../../components/ui/FloatingActionButton";
 import type { WorkspaceEnvironment, WorkspaceState } from "../../state/workspaceModel";
 import type { SavedRemoteConnection } from "../../lib/connection";
@@ -445,8 +450,35 @@ export function HomeScreen(props: HomeScreenProps) {
   // Called as `props.onSelectThread(...)`, the compiler would cache this handler on the whole
   // props object, which is new on every render of Home's parent.
   const { onSelectThread } = props;
-  // A row listed for a message match opens the thread at that message, by
-  // tap or by shortcut.
+  const [selection, setSelection] = useState<ReadonlySet<string> | null>(null);
+  const bulkInFlight = useRef(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkSnoozeOpen, setBulkSnoozeOpen] = useState(false);
+  const selectedRows = selection
+    ? threadListV2Items.flatMap((item) =>
+        item.type === "v2-thread" && selection.has(item.key) ? [item] : [],
+      )
+    : [];
+  const applyBulk = async (until?: string) => {
+    if (bulkInFlight.current || !selectedRows.length) return;
+    bulkInFlight.current = true;
+    setBulkBusy(true);
+    setBulkSnoozeOpen(false);
+    const remaining = new Set(selectedRows.map((row) => row.key));
+    try {
+      for (const row of selectedRows) {
+        const succeeded = until
+          ? await handleSnoozeThread(row.item.thread, until)
+          : await handleSettleThread(row.item.thread);
+        if (succeeded) remaining.delete(row.key);
+      }
+    } finally {
+      setSelection(remaining.size ? remaining : null);
+      bulkInFlight.current = false;
+      setBulkBusy(false);
+    }
+  };
+
   const selectThread = (thread: EnvironmentThreadShell) => {
     const key = threadSearchMatchKey({ environmentId: thread.environmentId, threadId: thread.id });
     const messageId = contentOnlyThreadKeys.has(key)
@@ -530,6 +562,45 @@ export function HomeScreen(props: HomeScreenProps) {
       );
     }
     const thread = item.item.thread;
+    if (selection) {
+      const checked = selection.has(item.key);
+      return (
+        <Pressable
+          accessibilityRole="checkbox"
+          accessibilityLabel={thread.title}
+          accessibilityState={{ checked, disabled: bulkBusy }}
+          className="min-h-14 flex-row items-center gap-3 border-b border-border-subtle px-4 py-3"
+          disabled={bulkBusy}
+          onPress={() => {
+            setSelection((current) => {
+              if (!current) return current;
+              const next = new Set(current);
+              if (next.has(item.key)) next.delete(item.key);
+              else next.add(item.key);
+              return next;
+            });
+          }}
+        >
+          <View
+            className={cn(
+              "size-5 items-center justify-center rounded-full",
+              checked ? "bg-primary" : "border border-input-border",
+            )}
+          >
+            {checked && (
+              <SymbolView
+                name="checkmark"
+                size={13}
+                tintColorClassName="accent-primary-foreground"
+              />
+            )}
+          </View>
+          <AppText numberOfLines={2} className="flex-1 text-foreground">
+            {thread.title}
+          </AppText>
+        </Pressable>
+      );
+    }
     return (
       <ThreadListV2Row
         rowLayout={rowLayout}
@@ -605,6 +676,8 @@ export function HomeScreen(props: HomeScreenProps) {
 
   // extraData changes invalidate every visible row; put the minute clock on items to limit updates.
   const v2ExtraData = {
+    selection,
+    bulkBusy,
     activeNewTask,
     projectByKey,
     projectTitleByProjectKey: v2ProjectTitleByProjectKey,
@@ -687,6 +760,46 @@ export function HomeScreen(props: HomeScreenProps) {
   const v2ListHeader = (
     <>
       {listHeader}
+      <View className="flex-row flex-wrap gap-2 px-3">
+        <Button
+          size="compact"
+          disabled={bulkBusy}
+          label={selection ? gt("Cancel") : gt("Select threads")}
+          onPress={() => setSelection(selection ? null : new Set())}
+        />
+        {selection && (
+          <>
+            <Button
+              size="compact"
+              disabled={
+                bulkBusy ||
+                !selectedRows.length ||
+                selectedRows.some(
+                  (row) => !settlementEnvironmentIds.has(row.item.thread.environmentId),
+                )
+              }
+              label={gt("Settle")}
+              onPress={() => void applyBulk()}
+            />
+            <Button
+              size="compact"
+              disabled={
+                bulkBusy ||
+                !selectedRows.length ||
+                selectedRows.some((row) => !snoozeEnvironmentIds.has(row.item.thread.environmentId))
+              }
+              label={gt("Snooze", { $context: "verb, confirm button" })}
+              onPress={() => setBulkSnoozeOpen(true)}
+            />
+          </>
+        )}
+      </View>
+      {bulkSnoozeOpen && (
+        <CustomSnoozeSheet
+          onClose={() => setBulkSnoozeOpen(false)}
+          onSnooze={(until) => void applyBulk(until)}
+        />
+      )}
       {Platform.OS === "ios" && workspace ? (
         <ThreadListFilters
           gutter={sidebarSurface ? 8 : 0}
