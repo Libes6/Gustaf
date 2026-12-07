@@ -24,6 +24,8 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import * as Socket from "effect/socket/Socket";
 import { HttpRouter, HttpServerRequest, HttpServerResponse, Multipart } from "effect/http";
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 
@@ -352,11 +354,48 @@ const mediaRoute = HttpRouter.add(
   }),
 );
 
-export const layer = Layer.mergeAll(
+const socketStreamRoute = HttpRouter.add(
+  "GET",
+  `${GUEST_ROUTE_PREFIX}/stream`,
+  Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    if (!request.headers.host || request.headers.origin !== `https://${request.headers.host}`) {
+      return HttpServerResponse.empty({ status: 403, headers: NO_STORE });
+    }
+    const guestShares = yield* GuestShareService;
+    return yield* guestShares.stream(yield* sessionToken).pipe(
+      Effect.flatMap((events) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const socket = yield* request.upgrade;
+            const reader = yield* socket.reader;
+            const writer = yield* socket.writer;
+            yield* Effect.raceFirst(
+              events.pipe(
+                Stream.mapEffect((event) =>
+                  encodeStreamEvent(event).pipe(Effect.orElseSucceed(() => "")),
+                ),
+                Stream.merge(Stream.tick("20 seconds").pipe(Stream.map(() => "")), {
+                  haltStrategy: "left",
+                }),
+                Stream.runForEach(writer.write),
+                Effect.andThen(writer.write(new Socket.CloseEvent(1000))),
+              ),
+              reader.pull,
+            ).pipe(Effect.ignore);
+            return HttpServerResponse.empty();
+          }),
+        ),
+      ),
+      Effect.catchTags({ GuestShareAccessError: errorResponse }),
+    );
+  }),
+);
+
+const guestRoutes = Layer.mergeAll(
   redeemRoute,
   sessionRoute,
   submitRoute,
-  streamRoute,
   renderRoute,
   itemRoute,
   historyRoute,
@@ -364,3 +403,6 @@ export const layer = Layer.mergeAll(
   attachmentRoute,
   mediaRoute,
 );
+
+export const layer = Layer.merge(guestRoutes, streamRoute);
+export const layerForQuickTunnel = Layer.merge(guestRoutes, socketStreamRoute);

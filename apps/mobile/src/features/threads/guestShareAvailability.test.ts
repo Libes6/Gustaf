@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { canShareWithGuest } from "./guestShareAvailability";
 
 describe("mobile guest sharing availability", () => {
-  it("requires permission, the beta and a build with T3 Connect, and respects the Connect policy", () => {
+  it("requires permission, the beta and a server with guest link support, and respects the Connect policy", () => {
     const connect = { capabilities: { guestLinks: true } };
     const enabled = { settings: { guestSharingEnabled: true }, environment: connect };
     expect(canShareWithGuest(true, enabled)).toBe(true);
