@@ -174,10 +174,8 @@ const layerManagement = Layer.unwrap(
       getThreadSnapshot: (id) => projections.getThreadSnapshot(id).pipe(Effect.orDie),
       getThreadSnapshotWindow: (id, options) =>
         projections.getThreadSnapshotWindow(id, options).pipe(Effect.orDie),
-      getThreadHistoryPage: (id, cursor, throughEntryId, conversationOnly) =>
-        projections
-          .getThreadHistoryPage(id, cursor, throughEntryId, conversationOnly)
-          .pipe(Effect.orDie),
+      getThreadHistoryPage: (...args) =>
+        projections.getThreadHistoryPage(...args).pipe(Effect.orDie),
       getThreadShell: (id) => projections.getThreadShell(id).pipe(Effect.orDie),
       getShellSnapshot: (options) => projections.getShellSnapshot(options).pipe(Effect.orDie),
       listActiveShellIndex: () => projections.listActiveShellIndex().pipe(Effect.orDie),

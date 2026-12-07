@@ -465,18 +465,17 @@ export function HomeScreen(props: HomeScreenProps) {
     setBulkBusy(true);
     setBulkSnoozeOpen(false);
     const remaining = new Set(selectedRows.map((row) => row.key));
-    try {
-      for (const row of selectedRows) {
-        const succeeded = until
-          ? await handleSnoozeThread(row.item.thread, until)
-          : await handleSettleThread(row.item.thread);
-        if (succeeded) remaining.delete(row.key);
-      }
-    } finally {
-      setSelection(remaining.size ? remaining : null);
-      bulkInFlight.current = false;
-      setBulkBusy(false);
+    for (const row of selectedRows) {
+      const succeeded = await Promise.resolve()
+        .then(() =>
+          until ? handleSnoozeThread(row.item.thread, until) : handleSettleThread(row.item.thread),
+        )
+        .catch(() => false);
+      if (succeeded) remaining.delete(row.key);
     }
+    setSelection(remaining.size ? remaining : null);
+    bulkInFlight.current = false;
+    setBulkBusy(false);
   };
 
   const selectThread = (thread: EnvironmentThreadShell) => {

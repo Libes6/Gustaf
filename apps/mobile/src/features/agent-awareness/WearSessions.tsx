@@ -71,8 +71,8 @@ export function WearSessions() {
   useEffect(() => {
     const bridge = wearSessionSync;
     if (!bridge?.completeWearRequest) return;
-    const subscription = bridge.addListener("wearRequest", async ({ key, payload }) => {
-      try {
+    const subscription = bridge.addListener("wearRequest", ({ key, payload }) => {
+      const respond = async () => {
         const request = JSON.parse(payload);
         const enabled = environments.filter((env) => env.isEnabled);
         if (request.action === "list" && (request.offset === 0 || !listed.current.length)) {
@@ -126,7 +126,10 @@ export function WearSessions() {
               reportFailure: false,
             },
           );
-          if (history._tag !== "Success" || history.value === null) throw Error();
+          if (history._tag !== "Success" || history.value === null) {
+            bridge.completeWearRequest(key, '{"error":true}');
+            return;
+          }
           bridge.completeWearRequest(key, JSON.stringify({ messages: history.value }));
           return;
         }
@@ -138,8 +141,10 @@ export function WearSessions() {
           request.text.length > 4000 ||
           typeof request.id !== "string" ||
           !/^[0-9a-f-]{36}$/i.test(request.id)
-        )
-          throw Error();
+        ) {
+          bridge.completeWearRequest(key, '{"error":true}');
+          return;
+        }
         await enqueueThreadOutboxMessage({
           environmentId: target.environmentId,
           threadId: target.id,
@@ -151,9 +156,8 @@ export function WearSessions() {
           createdAt: new Date().toISOString(),
         });
         bridge.completeWearRequest(key, '{"queued":true}');
-      } catch {
-        bridge.completeWearRequest(key, '{"error":true}');
-      }
+      };
+      void respond().catch(() => bridge.completeWearRequest(key, '{"error":true}'));
     });
     return () => subscription.remove();
   }, [threads, environments, gt]);
