@@ -6,6 +6,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   CONFIGURED_LOCAL_SERVER_URLS_MAX_ITEMS,
   PREVIEW_URL_MAX_LENGTH,
+  ThreadId,
   type DiscoveredLocalServer,
 } from "@t3tools/contracts";
 import * as ProcessGroup from "@t3tools/provider-core/server/processGroup";
@@ -1162,4 +1163,86 @@ effectIt.live.skipIf(HostProcess.Platform.defaultValue() === "win32")(
         ),
       ),
     ),
+);
+
+effectIt.effect.each(["linux", "darwin"] as const)(
+  "detects agent-owned listening servers for threads on %s without caching reused unretained PIDs",
+  (platform) => {
+    const missing = FileSystem.makeNoop({});
+    const agentThread = ThreadId.make("thread-agent");
+    const otherThread = ThreadId.make("thread-other");
+    const terminalThread = ThreadId.make("thread-terminal");
+    let reused = false;
+    const layer = layerScanner.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          FileSystem.layerNoop({
+            readFileString: (path) => {
+              if (path === "/proc/4242/environ") {
+                return Effect.succeed(
+                  reused ? "PATH=/usr/bin\0" : `${PortScanner.AGENT_THREAD_ENV}=${agentThread}\0`,
+                );
+              }
+              if (path === "/proc/4242/stat") {
+                return Effect.succeed("4242 (node) S 1 4242 4242 0");
+              }
+              if (path === "/proc/4300/environ") {
+                return Effect.succeed(`${PortScanner.AGENT_THREAD_ENV}=${otherThread}\0`);
+              }
+              if (path === "/proc/4300/stat") {
+                return Effect.succeed(`4300 (claude) S ${process.pid} 4300 4300 0`);
+              }
+              if (path === "/proc/4400/environ") {
+                return Effect.succeed(`${PortScanner.AGENT_THREAD_ENV}=${terminalThread}\0`);
+              }
+              if (path === "/proc/4400/stat") {
+                return Effect.succeed("4400 (vite) S 4399 4400 4400 0");
+              }
+              return missing.readFileString(path);
+            },
+          }),
+          Layer.succeed(ProcessRunner.ProcessRunner, {
+            run: (input) => {
+              if (input.command === "lsof") {
+                return Effect.succeed(
+                  processOutput(
+                    "p4242\ncnode\nn127.0.0.1:43130\n" +
+                      "p4300\ncclaude\nn127.0.0.1:43131\n" +
+                      "p4400\ncvite\nn127.0.0.1:43132\n",
+                  ),
+                );
+              }
+              return Effect.succeed(
+                processOutput(
+                  `  4242 1 node dev.js ${reused ? "PATH=/usr/bin" : `${PortScanner.AGENT_THREAD_ENV}=${agentThread}`}\n` +
+                    `  4300 ${process.pid} claude ${PortScanner.AGENT_THREAD_ENV}=${otherThread}\n` +
+                    `  4400 4399 vite ${PortScanner.AGENT_THREAD_ENV}=${terminalThread}\n`,
+                ),
+              );
+            },
+          }),
+          Layer.succeed(HostProcess.Platform, platform),
+          FetchHttpClient.layer,
+        ),
+      ),
+    );
+
+    return Effect.gen(function* () {
+      const scanner = yield* PortScanner.PortDiscovery;
+      yield* scanner.registerTerminalProcesses({
+        threadId: terminalThread,
+        terminalId: "term-1",
+        processIds: [4400],
+      });
+
+      expect(yield* scanner.hasAgentServerForThreads(new Set([agentThread]))).toBe(true);
+      // Agent CLI's own port and terminal-owned servers do not count as agent servers.
+      expect(yield* scanner.hasAgentServerForThreads(new Set([otherThread]))).toBe(false);
+      expect(yield* scanner.hasAgentServerForThreads(new Set([terminalThread]))).toBe(false);
+
+      // Without a retained client, a reused PID must be re-read instead of matching the old thread.
+      reused = true;
+      expect(yield* scanner.hasAgentServerForThreads(new Set([agentThread]))).toBe(false);
+    }).pipe(Effect.provide(layer));
+  },
 );

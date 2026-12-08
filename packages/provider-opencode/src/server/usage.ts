@@ -95,6 +95,7 @@ export interface OpenCodeUsageReadResult {
 }
 
 interface CachedRow {
+  readonly id: unknown;
   readonly updated: unknown;
   readonly size: unknown;
   readonly created: unknown;
@@ -187,13 +188,13 @@ export const readOpenCodeUsage = Effect.fn("readOpenCodeUsage")(function* (
         onNone: () => "none",
         onSome: (stat) => `${stat.size}:${Option.getOrNull(stat.mtime)?.getTime()}`,
       });
-    // A replaced or restored database can repeat rowids and change markers, so every key includes
-    // the main file; WAL commits leave it alone until a checkpoint.
+    // WAL checkpoints change the file timestamps without replacing the database.
     const identity = Option.match(main!, {
       onNone: () => "none",
       onSome: (stat) =>
-        `${stat.dev}:${Option.getOrNull(stat.ino)}:${Option.getOrNull(stat.birthtime)?.getTime()}/${stamp(main!)}`,
+        `${stat.dev}:${Option.getOrNull(stat.ino)}:${Option.getOrNull(stat.birthtime)?.getTime()}`,
     });
+    const fullStamp = `${identity}/${stamp(main!)}/${stamp(wal!)}`;
     yield* Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       // Fail promptly on live-writer locks instead of stalling the server.
@@ -274,7 +275,7 @@ export const readOpenCodeUsage = Effect.fn("readOpenCodeUsage")(function* (
         const lineage =
           table === "session_message" && forks.size > 0 && columns.has("seq") ? "seq" : "NULL";
         // Without time_updated an in-place edit can keep the length, so any database write counts.
-        const version = updated === "NULL" ? `${identity}/${stamp(wal!)}` : identity;
+        const version = updated === "NULL" ? fullStamp : identity;
         // OpenCode 2 records a compaction request's spend on its compaction message.
         const predicates =
           table === "session_message" ? ["type IN ('assistant', 'compaction')"] : [];
@@ -283,12 +284,13 @@ export const readOpenCodeUsage = Effect.fn("readOpenCodeUsage")(function* (
         // bodies; octet_length comes from the record header.
         const listed = (yield* sql.unsafe<{
           readonly row_id: number;
+          readonly id: unknown;
           readonly updated: unknown;
           readonly size: unknown;
           readonly created: unknown;
           readonly seq: unknown;
         }>(
-          `SELECT rowid AS row_id, ${updated} AS updated, octet_length(data) AS size,
+          `SELECT rowid AS row_id, id, ${updated} AS updated, octet_length(data) AS size,
              ${timestamp} AS created, ${lineage} AS seq
            FROM ${table}
            ${predicates.length ? `WHERE ${predicates.join(" AND ")}` : ""}`,
@@ -302,7 +304,7 @@ export const readOpenCodeUsage = Effect.fn("readOpenCodeUsage")(function* (
         const misses: typeof listed = [];
         for (const row of listed) {
           const hit = reusable?.get(row.row_id);
-          if (hit && hit.updated === row.updated && hit.size === row.size)
+          if (hit && hit.updated === row.updated && hit.size === row.size && hit.id === row.id)
             cached.set(row.row_id, hit);
           else misses.push(row);
         }
@@ -347,6 +349,7 @@ export const readOpenCodeUsage = Effect.fn("readOpenCodeUsage")(function* (
           // Rows the SQL filter dropped are cached as empty so they are not read again either.
           for (const row of page) {
             cached.set(row.row_id, {
+              id: row.id,
               updated: row.updated,
               size: row.size,
               created: row.created,

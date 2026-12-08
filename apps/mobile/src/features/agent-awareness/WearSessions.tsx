@@ -5,6 +5,7 @@ import { useGT } from "gt-react-native";
 import { steadyNavigationThreadShellsAtom } from "../../state/threads";
 import { useWorkspaceState } from "../../state/workspace";
 import { enqueueThreadOutboxMessage } from "../../state/thread-outbox";
+import { resolveWearSession } from "./resolveWearSession";
 import { wearSessionSync } from "./androidNotifications";
 
 import { Atom } from "effect/reactivity";
@@ -113,9 +114,17 @@ export function WearSessions() {
           bridge.completeWearRequest(key, JSON.stringify({ rows, total: visible.length }));
           return;
         }
-        const target = visible.find(
-          (t) => t.environmentId === request.environment && t.id === request.thread,
-        );
+        const target =
+          request.action === "reply" || request.action === "history"
+            ? await resolveWearSession(request, visible, enabled, async (id) => {
+                const result = await executeAtomQuery(appAtomRegistry, fullList(id), {
+                  label: "watch session lookup",
+                  refresh: true,
+                  reportFailure: false,
+                });
+                return result._tag === "Success" ? result.value : null;
+              })
+            : undefined;
         if (target && request.action === "history") {
           const history = await executeAtomQuery(
             appAtomRegistry,

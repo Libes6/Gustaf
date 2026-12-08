@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off globalTimers:off - IPC and timer callbacks implement the spawner boundary, as in the native spawner.
+import * as WindowsAgentProcesses from "./windowsAgentProcesses.ts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeEvents from "node:events";
 import type * as NodeNet from "node:net";
@@ -152,7 +153,20 @@ export const make = Effect.fn("ProcessLauncher.make")(function* (
   replyTimeout: Duration.Input = SPAWN_REPLY_TIMEOUT,
 ) {
   const fallback = yield* ChildProcessSpawner.ChildProcessSpawner;
-  if ((yield* HostProcess.Platform) !== "linux") return fallback;
+  const platform = yield* HostProcess.Platform;
+  if (platform === "win32")
+    return ChildProcessSpawner.make((command) =>
+      fallback.spawn(command).pipe(
+        Effect.tap((handle) => {
+          const thread =
+            command._tag === "StandardCommand" && command.options.env?.T3CODE_THREAD_ID;
+          return typeof thread === "string" && thread
+            ? WindowsAgentProcesses.track(handle, thread)
+            : Effect.void;
+        }),
+      ),
+    );
+  if (platform !== "linux") return fallback;
 
   const executablePath = yield* HostProcess.ExecutablePath;
   const args = yield* launcherArguments();

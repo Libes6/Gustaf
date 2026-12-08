@@ -127,4 +127,55 @@ describe("McpAppFrame", () => {
       .toBeInTheDocument();
     expect(row.style.height).toBe("321px");
   });
+
+  it("opens a same-environment thread link in T3 instead of a browser tab", async () => {
+    const target = "https://app.t3.codes/threads/environment/other-thread";
+    setup(
+      injectMcpAppDocumentBootstrap(
+        `<script>
+addEventListener("message", (event) => {
+  if (event.data === "tap") parent.postMessage({ jsonrpc: "2.0", id: "link", method: "ui/open-link", params: { url: ${JSON.stringify(target)} } }, "*");
+  else if (event.data?.id === "init") ${sizeChanged(200)}
+  else if (event.data?.id === "link") parent.postMessage({ answered: event.data }, "*");
+});
+parent.postMessage({ jsonrpc: "2.0", id: "init", method: "ui/initialize", params: {} }, "*");
+</script>`,
+      ),
+    );
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    await using screen = await render(
+      <McpAppFrame
+        environmentId={EnvironmentId.make("environment")}
+        threadId={ThreadId.make("thread")}
+        conversationThreadId={ThreadId.make("thread")}
+        itemId={TurnItemId.make("item")}
+        revision="1"
+        app={{
+          attachmentId: "attachment",
+          server: "Demo",
+          tool: "show",
+          resourceUri: "ui://demo/app",
+        }}
+        onSendMessage={undefined}
+      />,
+    );
+    const frame = screen.getByTitle("Demo app").element() as HTMLIFrameElement;
+    await expect.element(frame.parentElement!.parentElement!).toHaveStyle({ height: "200px" });
+    // A tap inside the app: the frame has focus and the page has user activation.
+    frame.focus();
+    Object.defineProperty(navigator, "userActivation", {
+      configurable: true,
+      value: { isActive: true, hasBeenActive: true },
+    });
+    try {
+      frame.contentWindow!.postMessage("tap", "*");
+      await expect
+        .poll(() => screen.router?.history.location.pathname)
+        .toBe("/environment/other-thread");
+      expect(open).not.toHaveBeenCalledWith(target, expect.anything(), expect.anything());
+    } finally {
+      Reflect.deleteProperty(navigator, "userActivation");
+      open.mockRestore();
+    }
+  });
 });

@@ -1906,22 +1906,21 @@ describe("AssetAccess", () => {
     }> = [];
     const url = "https://github.com/owner/repo/blob/main/docs/shot.png";
     const media = sourceControlDefinitions.mediaUrl(url)!;
-    const layerDrivers = Layer.succeed(BuiltInDrivers.SourceControlDrivers, [
-      {
-        driver: { kind: media.definition.kind, definition: media.definition },
-        instance: fakeSourceControlDriverInstance(media.definition.kind, {
-          pullRequests: null,
-          fetchMedia: (request) =>
-            Effect.sync(() => {
-              fetched.push(request);
-              return HttpClientResponse.fromWeb(
-                HttpClientRequest.get(request.url),
-                new Response("bytes", { status: 206, headers: { "content-length": "5" } }),
-              );
-            }),
+    const instance = fakeSourceControlDriverInstance(media.definition.kind, {
+      pullRequests: null,
+      fetchMedia: (request) =>
+        Effect.sync(() => {
+          fetched.push(request);
+          return HttpClientResponse.fromWeb(
+            HttpClientRequest.get(request.url),
+            new Response("bytes", { status: 206, headers: { "content-length": "5" } }),
+          );
         }),
-      },
-    ]);
+    });
+    const layerDrivers = Layer.succeed(
+      BuiltInDrivers.SourceControlDrivers,
+      BuiltInDrivers.fromInstances([instance]),
+    );
     // Clients that predate `repository` get the checkout's.
     const layerIdentities = Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({
       resolve: () =>

@@ -8,6 +8,7 @@ import {
   formatThreadLink,
   guessThreadLinkRef,
   shareThreadLink,
+  parseMcpAppThreadLink,
   parseThreadLinkHref,
   threadLinkCandidates,
   threadLinkRefs,
@@ -300,4 +301,14 @@ describe("app thread links", () => {
       );
     }
   });
+});
+
+it("routes MCP thread links only for known web origins or native share links", () => {
+  const expected = ref("env-1", "thread-1");
+  expect(parseMcpAppThreadLink("gustaf://threads/env-1/thread-1")).toEqual(expected);
+  expect(parseMcpAppThreadLink("https://app.t3.codes/threads/env-1/thread-1")).toEqual(expected);
+  expect(
+    parseMcpAppThreadLink("https://local.test/threads/env-1/thread-1", "https://local.test"),
+  ).toEqual(expected);
+  expect(parseMcpAppThreadLink("https://other.test/threads/env-1/thread-1")).toBeNull();
 });

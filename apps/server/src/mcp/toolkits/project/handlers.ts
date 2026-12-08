@@ -550,6 +550,11 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             code: "invalid_request",
             message: "The project was not found.",
           });
+        if (input.subagentBranches?.length && input.bundle === undefined)
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "Subagent branches require a Git bundle.",
+          });
         if (input.worktreePath !== undefined && input.bundle !== undefined)
           return yield* new OrchestratorMcpFailure({
             code: "invalid_request",
@@ -593,6 +598,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             : handoffs.applyBundle({
                 repoRoot: project.workspaceRoot,
                 handoffId: input.source.handoffId,
+                subagentBranches: input.subagentBranches,
                 bundle,
               });
         return yield* imports

@@ -26,6 +26,7 @@ import * as Semaphore from "effect/Semaphore";
 import { FetchHttpClient, HttpClient } from "effect/http";
 
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
+import * as WindowsAgentProcesses from "../process/windowsAgentProcesses.ts";
 import * as WindowsTcpListeners from "../process/windowsTcpListeners.ts";
 import * as ProcessRunner from "../processRunner.ts";
 
@@ -69,6 +70,10 @@ export class PortDiscovery extends Context.Service<
     readonly stopServer: (
       input: PreviewStopLocalServerInput,
     ) => Effect.Effect<void, PreviewStopLocalServerError>;
+    /**
+     * Whether any of `threadIds` owns a listening local server started by an agent (not a terminal).
+     */
+    readonly hasAgentServerForThreads: (threadIds: ReadonlySet<ThreadId>) => Effect.Effect<boolean>;
   }
 >()("t3/preview/PortScanner/PortDiscovery") {}
 
@@ -892,53 +897,23 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
         platform: hostPlatform,
       }).pipe(Effect.as(null));
 
-  // Routine polling helpers share operation/probe spans instead of tracing every tick.
-  const scanUnlocked = Effect.fnUntraced(function* (configuredUrls: ReadonlyArray<string>) {
-    if (!listenerDiscovery) return yield* probeWebServers([], configuredUrls);
-    const state = yield* Ref.get(stateRef);
+  const terminalOwnersOf = (state: ScannerState): ReadonlyMap<number, ServerOwner> => {
     const terminalOwners = new Map<number, ServerOwner>();
     for (const registration of state.terminalProcesses.values()) {
       for (const processId of registration.processIds) {
         terminalOwners.set(processId, { terminal: registration.owner, agent: null });
       }
     }
-    // A server an agent started can outlive the agent, so listeners are read while the last scan
-    // still found one.
-    const agentsPossible =
-      hostPlatform !== "win32" &&
-      (runningAgents > 0 ||
-        agentScanPending ||
-        [...(yield* Ref.get(agentThreadsRef)).values()].some((threadId) => threadId !== null));
-    if (terminalOwners.size === 0 && configuredUrls.length === 0 && !agentsPossible) {
-      return { discovered: [], configured: new Map() } satisfies WebProbeSnapshot;
-    }
-    const resolveOwners = (pids: ReadonlyArray<number>) =>
-      agentsPossible ? withAgentOwners(terminalOwners, pids) : Effect.succeed(terminalOwners);
-    if (hostPlatform === "win32") {
-      const recoverWindowsProbeFailure = recoverProcessProbeFailure("windows-listeners");
-      const listeners = yield* WindowsTcpListeners.queryWindowsTcpListeners(
-        processRunner,
-        "netstat.exe",
-      ).pipe(
-        Effect.map((snapshot) =>
-          snapshot === null ? null : discoveredWindowsListeners(snapshot, terminalOwners),
-        ),
-        Effect.catchTags({
-          ProcessSpawnError: recoverWindowsProbeFailure,
-          ProcessStdinError: recoverWindowsProbeFailure,
-          ProcessOutputLimitError: recoverWindowsProbeFailure,
-          ProcessReadError: recoverWindowsProbeFailure,
-          ProcessTimeoutError: recoverWindowsProbeFailure,
-        }),
-      );
-      return yield* withWindowsProcessNames(
-        yield* probeWebServers(listeners ?? [], configuredUrls),
-      );
-    }
+    return terminalOwners;
+  };
+
+  const scanUnixListeners = Effect.fnUntraced(function* (
+    resolveOwners: (pids: ReadonlyArray<number>) => Effect.Effect<ReadonlyMap<number, ServerOwner>>,
+  ) {
     const fromProc = yield* scanProcListeners(resolveOwners);
-    if (fromProc !== null) return yield* probeWebServers(fromProc, configuredUrls);
+    if (fromProc !== null) return fromProc;
     const recoverLsofProbeFailure = recoverProcessProbeFailure("lsof");
-    if (yield* Ref.get(lsofMissingRef)) return yield* probeWebServers([], configuredUrls);
+    if (yield* Ref.get(lsofMissingRef)) return [] satisfies ReadonlyArray<DiscoveredLocalServer>;
     const lsofResult = yield* processRunner
       .run({
         command: "lsof",
@@ -964,12 +939,109 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
           ProcessTimeoutError: recoverLsofProbeFailure,
         }),
       );
-    if (lsofResult !== null) return yield* probeWebServers(lsofResult, configuredUrls);
+    if (lsofResult !== null) return lsofResult;
     // A missing lsof makes a bounded, partial /proc owner walk the only available discovery.
     const withoutLsof = (yield* Ref.get(lsofMissingRef))
       ? yield* scanProcListeners(resolveOwners)
       : null;
-    return yield* probeWebServers(withoutLsof ?? [], configuredUrls);
+    return withoutLsof ?? [];
+  });
+
+  const scanWindowsListeners = Effect.fnUntraced(function* (
+    terminalOwners: ReadonlyMap<number, ServerOwner>,
+  ) {
+    const recoverWindowsProbeFailure = recoverProcessProbeFailure("windows-listeners");
+    return yield* WindowsTcpListeners.queryWindowsTcpListeners(processRunner, "netstat.exe").pipe(
+      Effect.flatMap(
+        Effect.fnUntraced(function* (snapshot) {
+          if (snapshot === null) return [];
+          const owners = new Map(terminalOwners);
+          const env = yield* HostProcess.Environment;
+          const threads = yield* WindowsAgentProcesses.owners(
+            processRunner,
+            env,
+            snapshot.flatMap(({ pid }) => (pid === null || owners.has(pid) ? [] : [pid])),
+          );
+          for (const [pid, threadId] of threads)
+            owners.set(pid, { terminal: null, agent: { threadId } });
+          return discoveredWindowsListeners(snapshot, owners);
+        }),
+      ),
+      Effect.catchTags({
+        ProcessSpawnError: recoverWindowsProbeFailure,
+        ProcessStdinError: recoverWindowsProbeFailure,
+        ProcessOutputLimitError: recoverWindowsProbeFailure,
+        ProcessReadError: recoverWindowsProbeFailure,
+        ProcessTimeoutError: recoverWindowsProbeFailure,
+      }),
+    );
+  });
+
+  // Routine polling helpers share operation/probe spans instead of tracing every tick.
+  const scanUnlocked = Effect.fnUntraced(function* (configuredUrls: ReadonlyArray<string>) {
+    if (!listenerDiscovery) return yield* probeWebServers([], configuredUrls);
+    const state = yield* Ref.get(stateRef);
+    const terminalOwners = terminalOwnersOf(state);
+    // A server an agent started can outlive the agent, so listeners are read while the last scan
+    // still found one.
+    const agentsPossible =
+      runningAgents > 0 ||
+      agentScanPending ||
+      [...(yield* Ref.get(agentThreadsRef)).values()].some((threadId) => threadId !== null);
+    if (terminalOwners.size === 0 && configuredUrls.length === 0 && !agentsPossible) {
+      return { discovered: [], configured: new Map() } satisfies WebProbeSnapshot;
+    }
+    const resolveOwners = (pids: ReadonlyArray<number>) =>
+      agentsPossible ? withAgentOwners(terminalOwners, pids) : Effect.succeed(terminalOwners);
+    if (hostPlatform === "win32") {
+      const listeners = yield* scanWindowsListeners(terminalOwners);
+      return yield* withWindowsProcessNames(
+        yield* probeWebServers(listeners ?? [], configuredUrls),
+      );
+    }
+    const listeners = yield* scanUnixListeners(resolveOwners);
+    return yield* probeWebServers(listeners, configuredUrls);
+  });
+
+  const hasAgentServerForThreads: PortDiscovery["Service"]["hasAgentServerForThreads"] = Effect.fn(
+    "PortDiscovery.hasAgentServerForThreads",
+  )(function* (threadIds) {
+    if (threadIds.size === 0 || !listenerDiscovery) return false;
+    return yield* scanSemaphore.withPermits(1)(
+      Effect.gen(function* () {
+        const state = yield* Ref.get(stateRef);
+        const terminalOwners = terminalOwnersOf(state);
+        // Without a retaining client, caches are not polled between idle checks; clear them
+        // around this probe so a reused PID cannot pin a session to an old thread.
+        if (state.retainCount === 0) {
+          yield* Ref.set(socketOwnersRef, new Map());
+          yield* Ref.set(socketOwnerMissesRef, new Map());
+          yield* Ref.set(agentThreadsRef, new Map());
+        }
+        const listeners =
+          hostPlatform === "win32"
+            ? ((yield* scanWindowsListeners(terminalOwners)) ?? [])
+            : yield* scanUnixListeners((pids) => withAgentOwners(terminalOwners, pids));
+        return listeners.some(
+          (server) =>
+            server.terminal === null &&
+            server.agent != null &&
+            threadIds.has(server.agent.threadId),
+        );
+      }).pipe(
+        Effect.ensuring(
+          Effect.gen(function* () {
+            if ((yield* Ref.get(stateRef)).retainCount !== 0) return;
+            yield* Ref.set(socketOwnersRef, new Map());
+            yield* Ref.set(socketOwnerMissesRef, new Map());
+            const threads = yield* Ref.getAndSet(agentThreadsRef, new Map());
+            if ([...threads.values()].some((listener) => listener !== null)) {
+              agentScanPending = true;
+            }
+          }),
+        ),
+      ),
+    );
   });
 
   const scanSnapshot = (configuredUrls: ReadonlyArray<string>) =>
@@ -1136,19 +1208,40 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
       );
       return new Map(read.flatMap(Option.toArray));
     }
-    const result = yield* processRunner
-      .run({
-        command: "ps",
-        args: ["-E", "-ww", "-o", "pid=,command=", "-p", pids.join(",")],
-        timeout: Duration.millis(PS_TIMEOUT_MS),
-        maxOutputBytes: PS_MAX_OUTPUT_BYTES,
-      })
-      .pipe(Effect.option);
+    // Darwin ps -E prints argv before the environment. A shell's command text can itself
+    // contain NAME=value, so compare both views of the same pid before interpreting the suffix.
+    const read = (includeEnvironment: boolean) =>
+      processRunner
+        .run({
+          command: "ps",
+          args: [
+            ...(includeEnvironment ? ["-E"] : []),
+            "-ww",
+            "-o",
+            "pid=,command=",
+            "-p",
+            pids.join(","),
+          ],
+          timeout: Duration.millis(PS_TIMEOUT_MS),
+          maxOutputBytes: PS_MAX_OUTPUT_BYTES,
+        })
+        .pipe(
+          Effect.map((result) => {
+            const rows = new Map<number, string>();
+            for (const line of result.stdout.split("\n")) {
+              const match = /^\s*(\d+)\s+(.*)$/.exec(line);
+              if (match) rows.set(Number(match[1]), match[2]!);
+            }
+            return rows;
+          }),
+          Effect.orElseSucceed(() => new Map<number, string>()),
+        );
+    const [args, full] = yield* Effect.all([read(false), read(true)], { concurrency: 2 });
     const variables = new Map<number, ReadonlyMap<string, string>>();
-    for (const line of Option.isSome(result) ? result.value.stdout.split("\n") : []) {
-      const match = /^\s*(\d+)\s(.*)$/.exec(line);
-      if (match) {
-        variables.set(Number(match[1]), parseEnvironmentVariables(match[2]!, /\s+/, names));
+    for (const [pid, command] of args) {
+      const entry = full.get(pid);
+      if (entry === command || entry?.startsWith(command + " ")) {
+        variables.set(pid, parseEnvironmentVariables(entry.slice(command.length), /\s+/, names));
       }
     }
     return variables;
@@ -1271,6 +1364,7 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
     trackAgent,
     watchAgentCommandStops,
     stopServer,
+    hasAgentServerForThreads,
   });
 }).pipe(Effect.withSpan("PortDiscovery.make"));
 
@@ -1280,4 +1374,5 @@ export const layer = Layer.effect(PortDiscovery, make);
 export const layerTest = Layer.mock(PortDiscovery)({
   trackAgent: () => () => undefined,
   watchAgentCommandStops: () => Effect.void,
+  hasAgentServerForThreads: () => Effect.succeed(false),
 });

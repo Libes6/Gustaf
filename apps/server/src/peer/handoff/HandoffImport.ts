@@ -1,4 +1,4 @@
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import { OrchestratorMcpFailure, type OrchestratorMcpThreadImportInput } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -28,12 +28,8 @@ export class HandoffImport extends Context.Service<
     readonly applyBundle: (input: {
       readonly repoRoot: string;
       readonly handoffId: string;
-      readonly bundle: {
-        readonly attachmentId: string;
-        readonly branch: string | null;
-        readonly tip: string;
-        readonly snapshot: string;
-      };
+      readonly bundle: NonNullable<OrchestratorMcpThreadImportInput["bundle"]>;
+      readonly subagentBranches?: OrchestratorMcpThreadImportInput["subagentBranches"];
     }) => Effect.Effect<ThreadImportService.ImportedWorkspace, OrchestratorMcpFailure>;
   }
 >()("t3/peer/handoff/HandoffImport") {}
@@ -98,6 +94,7 @@ const make = Effect.gen(function* () {
         branch: input.bundle.branch,
         tip: input.bundle.tip,
         snapshot: input.bundle.snapshot,
+        extras: input.subagentBranches,
       })
       .pipe(
         Effect.mapError(

@@ -1,5 +1,6 @@
 // @effect-diagnostics globalTimers:off - The bridge runs in the client, outside an Effect runtime.
 import { MCP_APP_PROTOCOL_VERSION, type McpAppReference } from "@t3tools/shared/mcpApp";
+import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import * as Base64 from "effect/encoding/Base64";
 import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
@@ -287,8 +288,11 @@ export function makeMcpAppHost(options: McpAppHostOptions): McpAppHost {
       }
       case "ui/open-link": {
         const url = params.url;
-        if (typeof url !== "string" || !/^https?:\/\//i.test(url)) {
-          fail(id, -32602, "Only http(s) links can be opened.");
+        if (
+          typeof url !== "string" ||
+          (!/^https?:\/\//i.test(url) && parseThreadLinkHref(url) === null)
+        ) {
+          fail(id, -32602, "Only HTTP(S) and thread links can be opened.");
           return;
         }
         answer(id, () => options.openLink(url).then(() => ({})));

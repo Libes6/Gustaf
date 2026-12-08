@@ -87,6 +87,31 @@ export function parseThreadLinkHref(href: string): ThreadLink | null {
   return environmentId === null || threadId === null ? null : { environmentId, threadId };
 }
 
+/** MCP apps can also emit a web share link from the configured app origin. */
+export function parseMcpAppThreadLink(href: string, hostedOrigin?: string): ThreadLink | null {
+  const deepLink = parseThreadLinkHref(href);
+  if (deepLink !== null) return deepLink;
+  try {
+    const url = new URL(href);
+    if (
+      url.origin !== "https://app.t3.codes" &&
+      (!hostedOrigin || url.origin !== new URL(hostedOrigin).origin)
+    )
+      return null;
+    if (
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash ||
+      !url.pathname.startsWith("/threads/")
+    )
+      return null;
+    return parseAppThreadLink("gustaf://" + url.pathname.slice(1));
+  } catch {
+    return null;
+  }
+}
+
 function percentDecodedThreadLinkId(threadId: ThreadId): ThreadId | null {
   try {
     const decoded = decodeURIComponent(threadId);
