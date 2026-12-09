@@ -1069,8 +1069,8 @@ export function resolveWindowsServerAsarIgnoreGlobs(arch: typeof BuildArch.Type)
   ];
 }
 
-// Gustaf's first Windows build measured 107 files; the limit only guards against runaway growth.
-export const WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT = 120;
+// The Windows x64 installer for 0.27.6 measured 136 files.
+export const WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT = 136;
 export const WINDOWS_SERVER_RESOURCE_SOURCE_DIR = "apps/desktop/prod-resources/windows-server";
 export const WINDOWS_SERVER_EXTRA_RESOURCES = [
   {
