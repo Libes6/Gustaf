@@ -1,3 +1,4 @@
+import { MOBILE_SHAPE } from "../../lib/designTokens";
 import type { MenuAction, MenuComponentProps } from "@react-native-menu/menu";
 import { cloneElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { use, useRef, useState } from "react";
@@ -316,11 +317,11 @@ export function AndroidAnchoredMenu(props: AndroidAnchoredMenuProps) {
             ) : (
               <View
                 // No entering animation: it freezes this frame before the Compose host reports its size.
-                className="absolute overflow-hidden bg-card-alt shadow-md"
+                className="absolute overflow-hidden border border-border-subtle bg-glass-fallback shadow-md"
                 style={{
                   left,
                   width: menuWidth,
-                  borderRadius: 4 * scale,
+                  borderRadius: MOBILE_SHAPE.menu,
                   ...verticalPlacement,
                 }}
               >

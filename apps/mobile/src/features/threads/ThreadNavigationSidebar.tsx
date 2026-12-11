@@ -15,7 +15,7 @@ import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-searc
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
 import { THREAD_LIST_ROW_LAYOUT } from "./threadListAnimations";
 import { useAtomValue } from "@effect/atom-react";
-import { useMemo, useRef, useState } from "react";
+import { type ReactNode, useMemo, useRef, useState } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { GestureDetector, useNativeGesture } from "react-native-gesture-handler";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
@@ -93,6 +93,7 @@ type SidebarListItem =
     };
 
 interface ThreadNavigationSidebarProps {
+  readonly drawerHeader?: ReactNode;
   readonly width: number;
   readonly visible: boolean;
   readonly selectedThreadKey: string | null;
@@ -658,19 +659,26 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
 
   // Android: the bar floats below the list.
   return (
-    <View testID="thread-navigation-sidebar" className="flex-1 bg-header">
+    <View
+      testID="thread-navigation-sidebar"
+      className={props.drawerHeader !== undefined ? "flex-1" : "flex-1 bg-header"}
+    >
       <View
         className="flex-1"
-        style={{
-          marginHorizontal: 4,
-          paddingBottom: insets.bottom,
-          backgroundColor: drawerColor,
-          borderTopLeftRadius: 28,
-          borderTopRightRadius: 28,
-          overflow: "hidden",
-        }}
+        style={
+          props.drawerHeader !== undefined
+            ? undefined
+            : {
+                marginHorizontal: 4,
+                paddingBottom: insets.bottom,
+                backgroundColor: drawerColor,
+                borderTopLeftRadius: 28,
+                borderTopRightRadius: 28,
+                overflow: "hidden",
+              }
+        }
       >
-        {listItems.length === 0 ? (
+        {listItems.length === 0 && props.drawerHeader === undefined ? (
           <View className="flex-1 items-center justify-center">{listEmpty}</View>
         ) : (
           <SwipeableScrollGateProvider enabled={swipeEnabled}>
@@ -687,9 +695,12 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 keyExtractor={(item) => item.key}
                 renderItem={renderListItem}
                 contentContainerStyle={{
-                  paddingBottom: floatingTabsEnabled
-                    ? FLOATING_TABS.bottom + FLOATING_TABS.edge + fabSize
-                    : Math.max(insets.bottom, 16) + fabClearance - insets.bottom,
+                  paddingBottom:
+                    props.drawerHeader !== undefined
+                      ? Math.max(insets.bottom, 8) + 72
+                      : floatingTabsEnabled
+                        ? FLOATING_TABS.bottom + FLOATING_TABS.edge + fabSize
+                        : Math.max(insets.bottom, 16) + fabClearance - insets.bottom,
                   paddingTop: 6,
                 }}
                 keyboardDismissMode="on-drag"
@@ -699,13 +710,16 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
                 style={styles.threadList}
+                ListHeaderComponent={
+                  props.drawerHeader == null ? undefined : <>{props.drawerHeader}</>
+                }
                 ListEmptyComponent={listEmpty}
               />
             </GestureDetector>
           </SwipeableScrollGateProvider>
         )}
       </View>
-      {header}
+      {props.drawerHeader === undefined ? header : null}
       <ThreadUndoNotice visible={props.visible} />
     </View>
   );

@@ -48,6 +48,8 @@ export function m(message: string, variables: Readonly<Record<string, string>> =
 }
 
 /** Runs `listener` after each switch to a different UI language. */
+export const getDesktopLocale = () => activeLocale;
+
 export function onLocaleChange(listener: () => void): () => void {
   listeners.add(listener);
   return () => {

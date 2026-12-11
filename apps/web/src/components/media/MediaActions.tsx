@@ -34,6 +34,7 @@ import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { downloadMedia, readMediaPng } from "./mediaContent";
+import { focusedClipboard } from "../../threadPopoutStore";
 
 export interface MediaActionSource {
   readonly kind: "image" | "video";
@@ -104,7 +105,7 @@ export function useMediaActions(source: MediaActionSource) {
   };
   const copyImage = async () => {
     assertCanReadMedia();
-    if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") {
+    if (!focusedClipboard()?.write || typeof ClipboardItem === "undefined") {
       throw new Error(
         m(msg("Image copying is unavailable. Use a secure browser connection or save the image.")),
       );
@@ -144,7 +145,7 @@ export function MediaActions({
       const unavailable = !canReadMedia || (source.src === null && source.asset === undefined);
       const canCopyImage =
         typeof navigator !== "undefined" &&
-        Boolean(navigator.clipboard?.write) &&
+        Boolean(focusedClipboard()?.write) &&
         typeof ClipboardItem !== "undefined";
       const items: ContextMenuItem<MediaActionId>[] = [];
       if (reference?.kind === "file") {

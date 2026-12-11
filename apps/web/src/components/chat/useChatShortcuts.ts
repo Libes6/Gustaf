@@ -2,6 +2,7 @@ import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@t3tools/cont
 import { useEffect, useEffectEvent } from "react";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { resolveChatShortcutCommand, type ShortcutMatchContext } from "../../keybindings";
+import { isElementOfAnyWindow } from "../../lib/ownerWindow";
 import { isTerminalCloseConfirmPending } from "../../lib/terminalCloseConfirm";
 import {
   preventRepeatedTerminalCloseShortcut,
@@ -102,7 +103,7 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
     event.preventDefault();
     event.stopPropagation();
   });
-  const dismissFind = useEffectEvent((event: KeyboardEvent) => {
+  const dismissFind = useEffectEvent((event: KeyboardEvent, pane: HTMLElement | null) => {
     if (
       event.key !== "Escape" ||
       !input.threadFindActive ||
@@ -110,7 +111,8 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
       event.isComposing ||
       event.keyCode === 229 ||
       isCommandPaletteOpen() ||
-      isInSideChatPane(event.target) !== embedded
+      (isInSideChatPane(event.target) || (pane != null && pane.ownerDocument !== document)) !==
+        embedded
     )
       return;
     const context = input.getShortcutContext(event.target);
@@ -127,7 +129,11 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
     });
     let run: ChatShortcutHandler | undefined;
     if (command === "chat.find") run = input.commands[command];
-    else if (command && event.target instanceof Node && composerElement?.contains(event.target)) {
+    else if (
+      command &&
+      isElementOfAnyWindow(event.target) &&
+      composerElement?.contains(event.target)
+    ) {
       run = composerShortcutCommands(input.composerRef, input.branchToolbarRef)[command];
     }
     if (!run || run({ event, terminalFocusOwner: null }) === false) return;
@@ -136,13 +142,14 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- attaches keydown listeners for chat shortcuts and find dismissal: on the window, or on an embedded chat's side chat pane
   useEffect(() => {
-    const target: Pick<HTMLElement, "addEventListener" | "removeEventListener"> | null = embedded
-      ? (composerElement?.closest<HTMLElement>("[data-side-chat-pane]") ?? null)
-      : window;
+    const pane = composerElement?.closest<HTMLElement>("[data-side-chat-pane]") ?? null;
+    const paneWindow = pane?.ownerDocument.defaultView ?? window;
+    const target: Pick<HTMLElement, "addEventListener" | "removeEventListener"> | null =
+      embedded && paneWindow === window ? pane : paneWindow;
     if (!target) return;
     const onKeyDownCapture = (event: KeyboardEvent) =>
       embedded ? handleSideChatShortcut(event) : handleShortcut(event);
-    const onKeyDown = (event: KeyboardEvent) => dismissFind(event);
+    const onKeyDown = (event: KeyboardEvent) => dismissFind(event, pane);
     target.addEventListener("keydown", onKeyDownCapture, true);
     target.addEventListener("keydown", onKeyDown);
     return () => {

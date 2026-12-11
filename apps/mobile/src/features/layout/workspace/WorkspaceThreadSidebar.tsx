@@ -1,3 +1,5 @@
+import { useWindowDimensions } from "react-native";
+import type { ReactNode } from "react";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
@@ -40,7 +42,17 @@ function selectedThreadKey(state: { readonly index: number; readonly routes: rea
 }
 
 /** The thread list in the workspace's sidebar column. */
-export function WorkspaceThreadSidebar() {
+export function WorkspaceThreadSidebar({
+  drawer,
+}: {
+  drawer?: {
+    header: ReactNode;
+    query: string;
+    setQuery: (value: string) => void;
+    close: () => void;
+  };
+}) {
+  const { width } = useWindowDimensions();
   const navigation = useNavigation();
   const { layout, setPrimarySidebarSearchQuery, revealPrimarySidebar, openWorkspaceTab } =
     useAdaptiveWorkspaceLayout();
@@ -48,17 +60,23 @@ export function WorkspaceThreadSidebar() {
   const selectDetail = useSelectWorkspaceDetail();
   const openThreadPullRequests = useOpenThreadPullRequests();
   const selectedThread = useNavigationState(selectedThreadKey);
-  const selectThreadRoute = (params: ReactNavigation.RootParamList["Thread"]) =>
+  const selectThreadRoute = (params: ReactNavigation.RootParamList["Thread"]) => {
+    drawer?.close();
     selectDetail({ name: "Thread", params });
+  };
   const { openPendingTask } = usePendingTaskListActions(selectThreadRoute);
   return (
     <ThreadNavigationSidebar
-      width={layout.listPaneWidth ?? 0}
-      visible={panes.primarySidebarVisible}
+      width={drawer ? width : (layout.listPaneWidth ?? 0)}
+      visible={Boolean(drawer) || panes.primarySidebarVisible}
+      drawerHeader={drawer?.header}
       onRequestVisibility={revealPrimarySidebar}
       selectedThreadKey={selectedThread}
       onOpenSettings={() => openWorkspaceTab("settings")}
-      onOpenEnvironmentSettings={() => openSettings(navigation, "SettingsEnvironments")}
+      onOpenEnvironmentSettings={() => {
+        drawer?.close();
+        openSettings(navigation, "SettingsEnvironments");
+      }}
       onNewThreadInProject={(project: EnvironmentProject) =>
         selectThreadRoute({
           draft: {
@@ -87,9 +105,12 @@ export function WorkspaceThreadSidebar() {
           threadId: String(thread.id),
         })
       }
-      onOpenThreadPullRequests={openThreadPullRequests}
-      onSearchQueryChange={setPrimarySidebarSearchQuery}
-      searchQuery={primarySidebarSearchQuery}
+      onOpenThreadPullRequests={(thread, pr) => {
+        drawer?.close();
+        openThreadPullRequests(thread, pr);
+      }}
+      onSearchQueryChange={drawer?.setQuery ?? setPrimarySidebarSearchQuery}
+      searchQuery={drawer?.query ?? primarySidebarSearchQuery}
     />
   );
 }

@@ -5,12 +5,12 @@ import { m, type MessageResolver } from "../../i18n/messages";
 import type { MobileThemeVariables } from "../../lib/mobileTheme";
 
 export const THREAD_LIST_V2_MONO_FONT = "monospace";
-export const THREAD_LIST_V2_ROW_CONTENT_CLASS_NAME = "px-3 py-2.5";
+export const THREAD_LIST_V2_ROW_CONTENT_CLASS_NAME = "px-4 py-3";
 export const THREAD_LIST_V2_ROW_DIVIDERS = false;
 export const THREAD_LIST_V2_SIDEBAR_ROW_STYLE = {
   borderRadius: 20,
-  paddingHorizontal: 12,
-  paddingVertical: 10,
+  paddingHorizontal: 16,
+  paddingVertical: 12,
 } satisfies ViewStyle;
 export const THREAD_LIST_V2_SIDEBAR_ROW_CONTAINER_STYLE = {
   borderRadius: 20,
@@ -38,7 +38,11 @@ export function getThreadListV2RowAppearance(
   const selectedBackgroundColor = theme["--color-thread-selected"];
   const backgroundColor = theme[sidebarPane ? "--color-drawer" : "--color-screen"];
   const style: ViewStyle = {
-    backgroundColor: selected ? selectedBackgroundColor : backgroundColor,
+    backgroundColor: selected
+      ? selectedBackgroundColor
+      : sidebarPane
+        ? "transparent"
+        : backgroundColor,
     borderRadius: THREAD_LIST_V2_SIDEBAR_ROW_STYLE.borderRadius,
   };
   const swipeContainerStyle = THREAD_LIST_V2_SIDEBAR_ROW_CONTAINER_STYLE;
@@ -63,7 +67,7 @@ export function getThreadListV2RowAppearance(
     style,
     cardStyle: sidebarPane ? { ...style, ...THREAD_LIST_V2_SIDEBAR_ROW_STYLE } : style,
     swipeContainerStyle,
-    swipeBackgroundColor: backgroundColor,
+    swipeBackgroundColor: sidebarPane ? "transparent" : backgroundColor,
     providerIconSurfaceColor: selected ? selectedBackgroundColor : backgroundColor,
   };
 }

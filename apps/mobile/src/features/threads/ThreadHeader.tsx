@@ -1,3 +1,6 @@
+import { use } from "react";
+import { OpenPhoneThreadDrawer } from "../layout/workspace/drawer-gesture-context";
+import { IconButton } from "../../components/ui/IconButton";
 import { useGT, useMessages } from "gt-react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
@@ -25,6 +28,7 @@ export function ThreadHeader(props: {
   readonly onOpenFilesInspector: () => void;
 }) {
   const gt = useGT();
+  const openDrawer = use(OpenPhoneThreadDrawer);
   const m = useMessages();
   const goBack = useWorkspaceBackNavigation();
   const { toggleAuxiliaryPane, startNewTask } = useAdaptiveWorkspaceLayout();
@@ -50,7 +54,16 @@ export function ThreadHeader(props: {
     <AppBar
       title={props.title}
       subtitle={props.subtitle}
-      onBackToList={goBack}
+      onBackToList={openDrawer ? undefined : goBack}
+      leading={
+        openDrawer ? (
+          <IconButton
+            icon="line.3.horizontal"
+            accessibilityLabel={gt("Show sidebar")}
+            onPress={openDrawer}
+          />
+        ) : undefined
+      }
       onCompose={props.draft ? undefined : startNewTask}
       backInSplitView={
         props.onReturnToThread

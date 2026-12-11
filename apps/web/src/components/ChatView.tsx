@@ -240,6 +240,7 @@ import {
   resolveThreadOpenRoute,
   type SideChatParentPanel,
 } from "~/lib/sideChatPane";
+import { useOwnerWindow } from "~/lib/ownerWindow";
 import {
   NO_PROVIDER_MODEL_SELECTION,
   providerInstanceEntriesFor,
@@ -1851,6 +1852,7 @@ export default function ChatView(props: ChatViewProps) {
   };
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const backgroundThread = use(BackgroundThreadContext);
+  const ownerDocument = useOwnerWindow().document;
   const scriptKeybindings =
     useAtomValue(serverEnvironment.configValueAtom(environmentId))?.keybindings ??
     DEFAULT_RESOLVED_KEYBINDINGS;
@@ -2953,17 +2955,19 @@ export default function ChatView(props: ChatViewProps) {
     setTerminalUiLaunchContext(null);
   }
 
-  const getShortcutContext = (eventTarget: EventTarget | null = document.activeElement) => ({
+  const getShortcutContext = (eventTarget?: EventTarget | null) => ({
     terminalFocus: getTerminalFocusOwner() !== null,
     terminalOpen: Boolean(terminalUiState.terminalOpen),
     previewFocus: isPreviewFocused(),
     previewOpen: previewPanelOpen,
     rightPanelOpen,
-    editableFocus: isEditableFocused(eventTarget),
+    editableFocus: isEditableFocused(
+      eventTarget === undefined ? ownerDocument.activeElement : eventTarget,
+    ),
     modelPickerOpen: composerRef.current?.isModelPickerOpen() ?? false,
     composerFocus:
-      document.activeElement?.getAttribute("data-testid") === "composer-editor" &&
-      isInSideChatPane(document.activeElement) === embedded,
+      ownerDocument.activeElement?.getAttribute("data-testid") === "composer-editor" &&
+      isInSideChatPane(ownerDocument.activeElement) === embedded,
     draftThreadRoute: routeKind === "draft",
     turnRunning: phase === "running" || phase === "connecting",
     // A queued-message edit or a question's answer owns the composer even when its text is empty.

@@ -108,7 +108,7 @@ export function materialYouPaletteToMobileThemeVariables(
     "--color-user-bubble-foreground-muted": withAlpha(userBubbleForeground, 0.78),
     "--color-user-bubble-skill-foreground": userBubbleForeground,
     "--color-backdrop": withAlpha(palette.scrim, dark ? 0.48 : 0.22),
-    "--color-drawer": palette.surface,
+    "--color-drawer": palette.surfaceContainerLow,
     "--color-drawer-foreground": palette.onSurface,
     "--color-drawer-foreground-muted": palette.onSurfaceVariant,
     "--color-drawer-border": withAlpha(palette.outlineVariant, dark ? 0.36 : 0.48),

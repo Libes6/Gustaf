@@ -1,7 +1,9 @@
+import { OpenPhoneThreadDrawer } from "./drawer-gesture-context";
+import { AndroidHeaderIconButton } from "../../../components/ui/AndroidScreenHeader.android";
 import { useGT } from "gt-react-native";
-import { useEffect, useState } from "react";
+import { use, useEffect, useState } from "react";
 import { useNavigation, useNavigationState } from "@react-navigation/native";
-import { BackHandler, Keyboard } from "react-native";
+import { BackHandler, Keyboard, View } from "react-native";
 
 import { AppBar } from "../../../components/ui/AppBar";
 import { useWorkspaceConnectionState } from "../../../state/workspace";
@@ -15,6 +17,7 @@ import {
 
 export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
   const gt = useGT();
+  const openDrawer = use(OpenPhoneThreadDrawer);
   const navigation = useNavigation();
   const workspace = useWorkspaceTabs();
   const isTabActive = workspace?.isTabActive;
@@ -62,10 +65,19 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
     <AppBar
       title="Gustaf"
       titleContent={
-        <WorkspaceBrandTitle
-          accessibilityLabel={props.accessibilityLabel}
-          onOpenEnvironments={props.onOpenEnvironments}
-        />
+        <View className="flex-row items-center gap-2">
+          {openDrawer && !sidebar ? (
+            <AndroidHeaderIconButton
+              icon="line.3.horizontal"
+              accessibilityLabel={gt("Show sidebar")}
+              onPress={openDrawer}
+            />
+          ) : null}
+          <WorkspaceBrandTitle
+            accessibilityLabel={props.accessibilityLabel}
+            onOpenEnvironments={props.onOpenEnvironments}
+          />
+        </View>
       }
       search={{
         value: search.value,

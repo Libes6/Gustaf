@@ -1,3 +1,4 @@
+import { DrawerPan } from "../layout/workspace/drawer-gesture-context";
 import { msg, useMessages } from "gt-react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -267,6 +268,7 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
     props.fullSwipeAction ?? (props.secondaryAction === undefined ? "delete" : "primary");
   const close = useCallback(() => swipeableRef.current?.close(), []);
   const gateEnabled = use(SwipeableScrollGateContext);
+  const drawerPan = use(DrawerPan);
   const mountedRef = useRef(true);
   const dismissalRef = useRef<{ finished: Promise<void>; restore: () => void } | null>(null);
   const pendingDismissRef = useRef<{ id: number; resolve: () => void } | null>(null);
@@ -552,6 +554,7 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
             animationOptions={THREAD_SWIPE_SPRING}
             childrenContainerStyle={childrenContainerStyle}
             containerStyle={swipeableContainerStyle}
+            requireToFail={drawerPan}
             dragOffsetFromRight={-8}
             enabled={!props.dormant && !isDismissing && props.enabled !== false && gateEnabled}
             enableTrackpadTwoFingerGesture={props.enableTrackpadSwipe ?? true}

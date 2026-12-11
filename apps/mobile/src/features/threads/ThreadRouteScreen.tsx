@@ -121,6 +121,7 @@ import {
   threadRouteIsHydrating,
   threadRouteOpensDraft,
 } from "./thread-route-hydration";
+import { PhoneThreadDrawer } from "../layout/workspace/PhoneThreadDrawer";
 import { ThreadHeader } from "./ThreadHeader";
 import { resumeThread } from "./resume-thread";
 import {
@@ -239,17 +240,20 @@ function UnavailableThreadDraftRedirect(props: { readonly environmentId: Environ
 }
 
 export function ThreadRouteScreen(props: ThreadRouteScreenProps) {
+  const { layout } = useAdaptiveWorkspaceLayout();
   return (
-    <ThreadScreenHost>
-      {props.route.params?.draft ? (
-        <NewTaskDraftRouteScreen
-          key={draftRouteIdentity(props.route.params.draft)}
-          route={{ ...props.route, params: props.route.params.draft }}
-        />
-      ) : (
-        <LiveThreadRouteController {...props} />
-      )}
-    </ThreadScreenHost>
+    <PhoneThreadDrawer enabled={!layout.usesSplitView && !props.inspectorPresentation}>
+      <ThreadScreenHost>
+        {props.route.params?.draft ? (
+          <NewTaskDraftRouteScreen
+            key={draftRouteIdentity(props.route.params.draft)}
+            route={{ ...props.route, params: props.route.params.draft }}
+          />
+        ) : (
+          <LiveThreadRouteController {...props} />
+        )}
+      </ThreadScreenHost>
+    </PhoneThreadDrawer>
   );
 }
 

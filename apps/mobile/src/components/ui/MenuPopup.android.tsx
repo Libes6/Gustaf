@@ -1,3 +1,4 @@
+import { MOBILE_SHAPE } from "../../lib/designTokens";
 import { NativeThemeHost } from "./NativeThemeHost.android";
 import {
   Box,
@@ -175,7 +176,13 @@ export function MenuPopup(props: MenuPopupProps) {
         height: props.anchor.height,
       }}
     >
-      <DropdownMenu expanded onDismissRequest={props.onClose} color={colors["--color-card-alt"]}>
+      <DropdownMenu
+        expanded
+        onDismissRequest={props.onClose}
+        color={colors["--color-glass-fallback"]}
+        cornerRadius={MOBILE_SHAPE.menu}
+        shadowElevation={6}
+      >
         <DropdownMenu.Trigger>
           <Box modifiers={[size(props.anchor.width, props.anchor.height)]} />
         </DropdownMenu.Trigger>

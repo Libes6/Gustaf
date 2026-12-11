@@ -354,6 +354,14 @@ Other thread links open in the main view as before.
 On mobile these threads open in the inspector on layouts that have one, where
 Maximize fills the screen, and full screen everywhere else.
 
+## Pop a thread out into its own window (beta)
+
+In the desktop app, enable **Settings → Labs → Thread pop-out windows**, then right-click a thread in the sidebar and choose **Pop out into window**. The chat opens in its own window, so you can keep it on another screen while you work in the main window.
+
+- The main window shows **Bring back here** for that thread. Closing the pop-out, or **Return to main window** in the right-click menu, also brings it back.
+- A pop-out has the chat and composer only. A diff, file, pull request, or preview opened from it returns the thread to the main window with that panel open. **Run in terminal** returns the thread to the main window but does not run the command: run it again there.
+- Pop-outs close with the main window.
+
 ## Side chats
 
 A side chat lets you ask a question about a thread without adding to it. It starts

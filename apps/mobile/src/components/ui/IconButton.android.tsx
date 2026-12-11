@@ -49,6 +49,12 @@ export function IconButton(props: IconButtonProps) {
       }}
       style={{ width: buttonSize, height: buttonSize }}
     >
+      {variant === "standard" ? (
+        <View
+          pointerEvents="none"
+          className="absolute inset-1 rounded-full border border-border-subtle bg-glass-fallback"
+        />
+      ) : null}
       <View importantForAccessibility="no-hide-descendants">
         <NativeThemeHost
           ignoreSafeAreaKeyboardInsets

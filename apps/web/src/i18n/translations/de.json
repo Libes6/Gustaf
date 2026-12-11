@@ -13777,5 +13777,15 @@
   "704e94873cdbac7c": "Guest links need a running T3 Connect tunnel.",
   "caf36ceaff30669a": "This thread cannot be shared.",
   "2a78a93c50645113": "Failed to read the shared thread.",
-  "698660ac3ef7359b": "The guest link changed while it was being created."
+  "698660ac3ef7359b": "The guest link changed while it was being created.",
+  "636ff2633ab8e813": "Mitgeliefertes Frontend verwenden",
+  "7fb949a3145125c8": "Wird gekoppelt…",
+  "d1f5354a78226035": "Dieser Thread ist in einem eigenen Fenster",
+  "8f854df0cff4fba4": "Hierher zurückholen",
+  "42b160509203f90d": "Fenster anzeigen",
+  "4e4aef4304d3d46b": "Zurück zum Hauptfenster",
+  "fdce7a834dd0dc4e": "In eigenem Fenster öffnen",
+  "3c308ae0ad70a2b1": "Klicke mit der rechten Maustaste auf einen Thread, um ihn in einem eigenen Fenster zu öffnen.",
+  "d5955ff43dc976f4": "Thread-Pop-out-Fenster",
+  "0419a86dcbff1088": "beta popout ablösen schwebend eigenständig thread fenster"
 }

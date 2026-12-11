@@ -10,7 +10,7 @@ import {
 // and off the cards it floats over.
 function floatingContainerColor(colors: MobileThemeVariables) {
   const screen = colors["--color-screen"];
-  const fill = flattenThemeColor(colors["--color-secondary"], screen);
+  const fill = flattenThemeColor(colors["--color-glass-fallback"], screen);
   if (!isDarkThemeColor(screen)) return fill;
   return themeColorWithContrast(
     fill,
