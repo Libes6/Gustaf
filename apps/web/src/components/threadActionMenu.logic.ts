@@ -1,4 +1,4 @@
-import type { ContextMenuItem } from "@t3tools/contracts";
+import type { ContextMenuItem, KeybindingCommand } from "@t3tools/contracts";
 import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
 import { msg } from "gt-react";
 
@@ -134,6 +134,7 @@ export interface ThreadActionMenuState {
   readonly canMoveWorkspace?: boolean;
   /** A No project thread with its own folder, on a server that can promote it. */
   readonly canTurnIntoProject?: boolean;
+  readonly shortcutLabel?: ((command: KeybindingCommand) => string | null) | undefined;
 }
 
 /** Local navigation, read markers, and copying remain available to read-only clients. */
@@ -153,11 +154,19 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
   ].includes(action);
 }
 
+const actionShortcuts: Partial<Record<ThreadActionMenuId, KeybindingCommand>> = {
+  settle: "thread.settle",
+  unsettle: "thread.settle",
+  pin: "thread.pin",
+  unpin: "thread.pin",
+  "regenerate-title": "thread.regenerateTitle",
+};
+
 export function buildThreadActionMenuItems(
   state: ThreadActionMenuState,
   resolve: MessageResolver = m,
 ): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
-  const items: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
+  const menuItems: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
     ...(state.canFind
       ? [{ id: "find" as const, label: resolve(msg("Find in thread")), icon: "text-search" }]
       : []),
@@ -358,6 +367,13 @@ export function buildThreadActionMenuItems(
       icon: "trash",
     },
   ];
+  const items = state.shortcutLabel
+    ? menuItems.map((item) => {
+        const command = actionShortcuts[item.id];
+        const detail = command && state.shortcutLabel?.(command);
+        return detail ? { ...item, detail } : item;
+      })
+    : menuItems;
   return state.canOperate
     ? items
     : items.map((item) =>

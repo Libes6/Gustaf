@@ -27,6 +27,21 @@ const baseState: ThreadActionMenuState = {
 };
 
 describe("buildThreadActionMenuItems", () => {
+  it("shows the configured pin shortcut for both directions only on the active thread", () => {
+    for (const isPinned of [false, true]) {
+      const state = { ...baseState, isPinned };
+      const id = isPinned ? "unpin" : "pin";
+      const open = buildThreadActionMenuItems({
+        ...state,
+        shortcutLabel: (command) => (command === "thread.pin" ? "Alt+P" : null),
+      });
+      expect(open.find((item) => item.id === id)?.detail).toBe("Alt+P");
+      expect(
+        buildThreadActionMenuItems(state).find((item) => item.id === id)?.detail,
+      ).toBeUndefined();
+    }
+  });
+
   it.each([false, true])(
     "disables both lifecycle directions without permission (reversed: %s)",
     (reversed) => {
