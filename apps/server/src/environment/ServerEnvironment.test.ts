@@ -197,33 +197,32 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
       expect(descriptor.platform.machine).toBe("laptop");
     }),
   );
-  it.effect.each([
-    { relayUrl: undefined, guestLinks: undefined },
-    { relayUrl: "https://relay.example.com", guestLinks: true },
-  ])("offers guest links only when T3 Connect has a relay: $relayUrl", ({ relayUrl, guestLinks }) =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
-        prefix: "t3-server-environment-guest-links-test-",
-      });
-      const descriptor = yield* Effect.gen(function* () {
-        const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
-        return yield* serverEnvironment.getDescriptor;
-      }).pipe(
-        Effect.provide(
-          layerServerEnvironment(baseDir).pipe(
-            Layer.provide(
-              ConfigProvider.layer(
-                ConfigProvider.fromEnv({
-                  env: relayUrl === undefined ? {} : { T3CODE_RELAY_URL: relayUrl },
-                }),
+  it.effect.each([{ relayUrl: undefined }, { relayUrl: "https://relay.example.com" }])(
+    "advertises guest links with or without a T3 Connect relay: $relayUrl",
+    ({ relayUrl }) =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "t3-server-environment-guest-links-test-",
+        });
+        const descriptor = yield* Effect.gen(function* () {
+          const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
+          return yield* serverEnvironment.getDescriptor;
+        }).pipe(
+          Effect.provide(
+            layerServerEnvironment(baseDir).pipe(
+              Layer.provide(
+                ConfigProvider.layer(
+                  ConfigProvider.fromEnv({
+                    env: relayUrl === undefined ? {} : { T3CODE_RELAY_URL: relayUrl },
+                  }),
+                ),
               ),
             ),
           ),
-        ),
-      );
-      expect(descriptor.capabilities.guestLinks).toBe(guestLinks);
-    }),
+        );
+        expect(descriptor.capabilities.guestLinks).toBe(true);
+      }),
   );
   it.effect.each([
     { platform: "darwin", architecture: "arm64", supported: true },

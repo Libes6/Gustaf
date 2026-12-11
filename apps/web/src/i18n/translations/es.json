@@ -9256,7 +9256,6 @@
   "e4e91d155cb6a9b4": "Barra lateral simple (agrupar por proyecto)",
   "42fc90db1c6bbfb2": "Muestra los hilos de las carpetas en dos líneas: el título y, debajo, los elementos que colocas en la tarjeta de hilo de la barra lateral en Apariencia.",
   "ac1e5c94d1ad3c6a": "Filas de carpeta en dos líneas",
-  "9ae293971d93c819": "Comparte un hilo con un invitado que lo ve en directo en un navegador y envía mensajes que tú apruebas. Inicia sesión en T3 Connect para usar enlaces de invitado.",
   "0aa5406ac4d7f7c7": "Enlaces de invitado",
   "f0e853acd2006d53": "Entornos vinculados",
   "f7acaa4e23ad13a7": "Ejecuta flujos de trabajo de varios pasos a partir de archivos en la carpeta workflows de la carpeta de datos de Gustaf (~/.t3) de este servidor. Ábrelos desde la paleta de comandos. Mientras está desactivado, no se ejecuta nada de esa carpeta; las ejecuciones esperan hasta que se vuelva a activar.",
@@ -9269,16 +9268,6 @@
   "9c2f647882522302": "Las máquinas seleccionadas usan distintos modos de comentarios de agentes.",
   "31bbf7bf8c0a5279": "Comentarios de agentes",
   "d52b3d6bf9f2a013": "Mixto",
-  "ec7623deed751c05": [
-    "Comparte un hilo con un invitado que lo ve en directo en un navegador y envía mensajes que tú apruebas. Requiere T3 Connect: inicia sesión y vincula esta máquina en",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Compartir y acceso"
-    },
-    ". Al desactivarlo se detienen todos los enlaces de invitado."
-  ],
   "bff0033ea41eb38e": [
     "Permite que los agentes de aquí trabajen en tus otras máquinas, y los de ellas aquí. Actívalo en cada máquina y luego vincúlalas en",
     " ",
@@ -13772,5 +13761,7 @@
   "704e94873cdbac7c": "Guest links need a running T3 Connect tunnel.",
   "caf36ceaff30669a": "This thread cannot be shared.",
   "2a78a93c50645113": "Failed to read the shared thread.",
-  "698660ac3ef7359b": "The guest link changed while it was being created."
+  "698660ac3ef7359b": "The guest link changed while it was being created.",
+  "01d493437cc1a96a": "Guests follow a thread live in their browser and send messages for you to approve. Gustaf downloads Cloudflare’s tunnel program when you first create a link. If this machine is linked to T3 Connect, Gustaf uses that connection.",
+  "55c75c6ce20e3edb": "Could not start the guest link tunnel."
 }

@@ -7,8 +7,7 @@ import { canShareWithGuest } from "./guestShareAvailability";
 /**
  * Whether this environment offers "Share with guest": the user may create links there, and its
  * Guest links beta is on (Settings > Labs). The server refuses links while the beta is off.
- * Guests arrive through T3 Connect, so a build without it, or a policy that turns it off, hides
- * sharing too.
+ * Public guest tunnels follow the managed Connect policy.
  */
 export function useCanShareWithGuest(environmentId: EnvironmentId | null): boolean {
   const permitted = useAtomValue(serverEnvironment.createGuestShare.permissionAtom(environmentId));

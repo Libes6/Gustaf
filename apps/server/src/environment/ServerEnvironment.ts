@@ -17,7 +17,6 @@ import packageJson from "../../package.json" with { type: "json" };
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { resolveServerInstallation } from "../cli/invocation.ts";
 import { readAgentActivityPublishingActive } from "../cloud/config.ts";
-import { relayUrlConfig } from "../cloud/publicConfig.ts";
 import { resolveServerSelfUpdateCapability } from "../cloud/selfUpdate.ts";
 import { resolveServiceLauncherMode } from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
@@ -193,10 +192,6 @@ export const make = Effect.gen(function* () {
   const hostArchitecture = yield* HostProcess.Architecture;
   const hostLibc = hostPlatform === "linux" ? yield* HostProcess.LinuxLibc : undefined;
   const environmentId = yield* identity.getEnvironmentId;
-  const guestLinks = yield* relayUrlConfig.pipe(
-    Effect.as(true),
-    Effect.orElseSucceed(() => false),
-  );
   const cwdBaseName = path.basename(serverConfig.cwd).trim();
   const label = yield* resolveServerEnvironmentLabel({ cwdBaseName });
   const machine = yield* detectServerEnvironmentMachineKind();
@@ -308,7 +303,7 @@ export const make = Effect.gen(function* () {
       serverBrowser: true,
       peerLinks: true,
       relayPeerLinks: true,
-      ...(guestLinks ? { guestLinks: true } : {}),
+      guestLinks: true,
       mcpModeLimitHeader: true,
       linkFence: true,
       linkThreadStream: true,

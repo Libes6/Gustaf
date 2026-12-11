@@ -259,8 +259,6 @@ function GuestSession({ shareId }: { readonly shareId: string }) {
   }));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- persists the awaiting row ids to sessionStorage so a reload keeps them
   useEffect(() => writeAwaitingRowIds(stream.awaitingRowIds), [stream.awaitingRowIds]);
-  // EventSource closes for good only on a non-200 response, which the guest routes send for a
-  // missing, invalid, or ended session. Network drops reconnect on their own.
   const [rejected, setRejected] = useState(false);
 
   const [historyLoad, setHistoryLoad] = useState<{
@@ -294,17 +292,49 @@ function GuestSession({ shareId }: { readonly shareId: string }) {
     if (stream.view) document.title = stream.view.title;
   }, [stream.view]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the guest EventSource stream and closes it on cleanup
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the guest stream and closes it on cleanup
   useEffect(() => {
-    const source = new EventSource(
-      `${GUEST_ROUTE_PREFIX}/stream?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}`,
-    );
-    source.addEventListener("message", (message) => {
+    const query = `${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}`;
+    const path = `${GUEST_ROUTE_PREFIX}/stream?${query}`;
+    const receive = (message: MessageEvent, close: () => void) => {
       const event = parseGuestStreamEvent(message.data);
       if (event === null) return;
       dispatch(event);
-      if (event.type === "ended") source.close();
-    });
+      if (event.type === "ended") close();
+    };
+
+    // Quick Tunnels do not support EventSource.
+    if (window.location.hostname.endsWith(".trycloudflare.com")) {
+      const lifetime = new AbortController();
+      let socket: WebSocket;
+      let retry: ReturnType<typeof setTimeout> | undefined;
+      const close = () => {
+        lifetime.abort();
+        clearTimeout(retry);
+        socket.close();
+      };
+      const connect = () => {
+        socket = new WebSocket(`wss://${window.location.host}${path}`);
+        socket.addEventListener("message", (message) => receive(message, close));
+        socket.addEventListener("close", async () => {
+          if (lifetime.signal.aborted) return;
+          const response = await fetch(`${GUEST_ROUTE_PREFIX}/session?${query}`, {
+            signal: lifetime.signal,
+          }).catch(() => null);
+          if (lifetime.signal.aborted) return;
+          if (response?.status === 403) {
+            setRejected(true);
+            return;
+          }
+          retry = setTimeout(connect, 2_000);
+        });
+      };
+      connect();
+      return close;
+    }
+
+    const source = new EventSource(path);
+    source.addEventListener("message", (message) => receive(message, () => source.close()));
     source.addEventListener("error", () => {
       if (source.readyState === EventSource.CLOSED) setRejected(true);
     });
