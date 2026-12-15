@@ -1069,8 +1069,8 @@ export function resolveWindowsServerAsarIgnoreGlobs(arch: typeof BuildArch.Type)
   ];
 }
 
-// The Windows x64 installer for 0.27.6 measured 136 files.
-export const WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT = 136;
+// The 0.27.8 Windows x64 installer contains 69 runtime files and 75 server compile cache files.
+export const WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT = 144;
 export const WINDOWS_SERVER_RESOURCE_SOURCE_DIR = "apps/desktop/prod-resources/windows-server";
 export const WINDOWS_SERVER_EXTRA_RESOURCES = [
   {
