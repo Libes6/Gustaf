@@ -81,13 +81,16 @@ const fakeAuthorizationServer = (routes: Routes = {}) => {
           token_endpoint: "https://auth.jam.test/token",
           registration_endpoint: "https://auth.jam.test/register",
           code_challenge_methods_supported: ["S256"],
+          token_endpoint_auth_methods_supported: ["client_secret_post"],
         });
       case "POST https://auth.jam.test/register": {
         const registration = JSON.parse(bodyText(request.body)) as {
           redirect_uris: Array<string>;
+          token_endpoint_auth_method: string;
         };
         assert.deepEqual(registration.redirect_uris, [redirectUri]);
-        return json({ client_id: "gustaf-client" });
+        assert.strictEqual(registration.token_endpoint_auth_method, "client_secret_post");
+        return json({ client_id: "gustaf-client", client_secret: "test-secret" });
       }
       case "POST https://auth.jam.test/token": {
         assert.strictEqual(form.get("client_id"), "gustaf-client");
@@ -344,7 +347,10 @@ it.effect("signing out before registration finishes cancels that sign-in", () =>
       const starting = yield* auth.signIn({ id }).pipe(Effect.flip, Effect.forkChild);
       yield* Deferred.await(registering);
       yield* auth.signOut({ id });
-      yield* Deferred.succeed(registration, Response.json({ client_id: "gustaf-client" }));
+      yield* Deferred.succeed(
+        registration,
+        Response.json({ client_id: "gustaf-client", client_secret: "test-secret" }),
+      );
       assert.include((yield* Fiber.join(starting)).detail, "changed while it was being started");
       assert.isFalse(yield* auth.isSignedIn(id, serverUrl));
     }).pipe(Effect.provide(layer));
@@ -410,6 +416,22 @@ it.effect.each([
         }),
     },
     detail: "another issuer",
+  },
+  {
+    name: "a Figma registration denied to an unapproved client",
+    url: serverUrl,
+    routes: {
+      "GET https://auth.jam.test/.well-known/oauth-authorization-server": () =>
+        Response.json({
+          authorization_endpoint: "https://www.figma.com/oauth/mcp",
+          token_endpoint: "https://api.figma.com/v1/oauth/token",
+          registration_endpoint: "https://api.figma.com/v1/oauth/mcp/register",
+          token_endpoint_auth_methods_supported: ["client_secret_basic", "client_secret_post"],
+        }),
+      "POST https://api.figma.com/v1/oauth/mcp/register": () =>
+        new Response("Forbidden", { status: 403 }),
+    },
+    detail: "an approved client",
   },
   {
     name: "a token endpoint without https",

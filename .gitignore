@@ -50,3 +50,8 @@ node_modules/
 .pnpm-store/
 
 /packages/ssh/.ssh-launcher-test-*/
+updater-smoke.local/
+.playwright-mcp/
+reports/
+research_notes/
+ELECTRON_MIGRATION_PLAN.md

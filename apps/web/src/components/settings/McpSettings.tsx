@@ -38,6 +38,7 @@ import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from "../ui/collaps
 import { ConnectionStatusDot } from "../ConnectionStatusDot";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { serverEnvironment } from "../../state/server";
+import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useManagedPolicy } from "../../state/managedPolicy";
 import { Button } from "../ui/button";
@@ -184,26 +185,36 @@ function McpEnvironmentSettings({
   // Only a browser on the environment's machine reaches its loopback callback.
   const httpBaseUrl = useEnvironmentHttpBaseUrl(environmentId);
   const sameMachine = httpBaseUrl !== null && isLoopbackHost(new URL(httpBaseUrl).hostname);
+  const [signInError, setSignInError] = useState<{ id: McpServerId; message: string } | null>(null);
   const [signingIn, setSigningIn] = useState(false);
   async function startSignIn(id: McpServerId) {
+    setSignInError(null);
     setSigningIn(true);
     const result = await signIn({ environmentId, input: { id } });
     setSigningIn(false);
-    if (result._tag !== "Success") return;
+    if (result._tag === "Failure") {
+      setSignInError({ id, message: formatEnvironmentQueryError(result.cause) });
+      return;
+    }
     void ensureLocalApi().shell.openExternal(result.value.authUrl);
     setAwaiting(id, { url: "", authUrl: result.value.authUrl });
   }
   async function finishSignIn(id: McpServerId) {
     const callbackUrl = awaitingSignIn[id]?.url.trim();
     if (!callbackUrl) return;
+    setSignInError(null);
     setSigningIn(true);
     const result = await submitSignIn({ environmentId, input: { callbackUrl } });
     setSigningIn(false);
-    if (result._tag !== "Success") return;
+    if (result._tag === "Failure") {
+      setSignInError({ id, message: formatEnvironmentQueryError(result.cause) });
+      return;
+    }
     setAwaiting(result.value.id, undefined);
     await refreshStatuses([result.value.id]);
   }
   async function endSignIn(id: McpServerId) {
+    setSignInError(null);
     setSigningIn(true);
     const result = await signOut({ environmentId, input: { id } });
     setSigningIn(false);
@@ -661,7 +672,7 @@ function McpEnvironmentSettings({
                       </p>
                       <p className="text-xs text-muted-foreground">
                         {gt(
-                          "Route GitHub MCP through Gustaf's mcp_discover and mcp_execute instead of passing it directly to the agent.",
+                          "Use mcp_discover and mcp_execute to access this server’s read-only tools.",
                         )}
                       </p>
                     </div>
@@ -685,6 +696,11 @@ function McpEnvironmentSettings({
                         ),
                       },
                     )}
+                  </p>
+                )}
+                {signInError?.id === id && (
+                  <p role="alert" className="px-4 pb-3 text-xs text-destructive">
+                    {signInError.message}
                   </p>
                 )}
                 {signInPrompt(id)}
@@ -1386,7 +1402,7 @@ function McpEditor({
                   <span className="font-medium">{gt("Code Mode (read-only)")}</span>
                   <span className="text-xs text-muted-foreground">
                     {gt(
-                      "Expose this GitHub MCP server through mcp_discover and mcp_execute instead of passing it directly to the agent.",
+                      "Use mcp_discover and mcp_execute to access this server’s read-only tools.",
                     )}
                   </span>
                 </span>

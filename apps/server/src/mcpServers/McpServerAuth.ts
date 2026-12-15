@@ -117,6 +117,7 @@ const AuthorizationServer = Schema.Struct({
   authorization_endpoint: Schema.String,
   token_endpoint: Schema.String,
   registration_endpoint: Schema.optional(Schema.String),
+  token_endpoint_auth_methods_supported: Schema.optional(Schema.Array(Schema.String)),
   code_challenge_methods_supported: Schema.optional(Schema.Array(Schema.String)),
 });
 const Registration = Schema.Struct({
@@ -560,7 +561,18 @@ const make = Effect.gen(function* () {
     };
   }, withOAuthTimeout);
 
-  const register = Effect.fnUntraced(function* (registrationEndpoint: string, redirect: string) {
+  const register = Effect.fnUntraced(function* (
+    registrationEndpoint: string,
+    redirect: string,
+    methods?: readonly string[],
+  ) {
+    const requested = (["none", "client_secret_basic", "client_secret_post"] as const).find(
+      (candidate) => methods === undefined || methods.includes(candidate),
+    );
+    if (!requested)
+      return yield* authError(
+        "The authorization server requires an unsupported client authentication method.",
+      );
     const response = yield* httpClient
       .execute(
         HttpClientRequest.post(registrationEndpoint).pipe(
@@ -570,11 +582,19 @@ const make = Effect.gen(function* () {
             redirect_uris: [redirect],
             grant_types: ["authorization_code", "refresh_token"],
             response_types: ["code"],
-            token_endpoint_auth_method: "none",
+            token_endpoint_auth_method: requested,
           }),
         ),
       )
       .pipe(Effect.mapError(() => authError("The authorization server could not be reached.")));
+    if (
+      response.status === 403 &&
+      new URL(registrationEndpoint).origin === "https://api.figma.com"
+    ) {
+      return yield* authError(
+        "Figma refused to register Gustaf (HTTP 403). Its remote MCP server requires an approved client. Connect through a supported provider such as Codex or Claude Code.",
+      );
+    }
     if (response.status < 200 || response.status >= 300) {
       return yield* authError(
         `The authorization server refused to register Gustaf (HTTP ${response.status}).`,
@@ -584,7 +604,9 @@ const make = Effect.gen(function* () {
       Effect.flatMap(decodeRegistration),
       Effect.mapError(() => authError("The authorization server sent an invalid registration.")),
     );
-    const method = registration.token_endpoint_auth_method;
+    const method = registration.token_endpoint_auth_method ?? requested;
+    if (method !== "none" && !registration.client_secret)
+      return yield* authError("The authorization server did not return a client secret.");
     const clientAuth: ClientAuthMethod =
       registration.client_secret === undefined
         ? "none"
@@ -616,7 +638,11 @@ const make = Effect.gen(function* () {
           "The authorization server does not let Gustaf register itself, so it cannot sign in.",
         );
       }
-      registered = yield* register(metadata.registration_endpoint, redirect);
+      registered = yield* register(
+        metadata.registration_endpoint,
+        redirect,
+        metadata.token_endpoint_auth_methods_supported,
+      );
     }
     const verifier = yield* randomToken;
     const state = yield* randomToken;
