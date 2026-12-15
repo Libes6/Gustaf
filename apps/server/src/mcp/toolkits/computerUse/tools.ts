@@ -1,4 +1,9 @@
-import { ComputerUseError, OrchestratorMcpFailure } from "@t3tools/contracts";
+import {
+  ComputerUseVoice,
+  ComputerUseBackground,
+  ComputerUseError,
+  OrchestratorMcpFailure,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
@@ -29,28 +34,72 @@ const computerTool = <T extends Tool.Any>(tool: T, title: string, readonly: bool
 export const ComputerScreenshotTool = computerTool(
   Tool.make("computer_screenshot", {
     description:
-      "See the user's Mac screen. Works only in a thread where the user turned on Control Mac; if refused, ask them to and stop. Other computer_* tools take pixels of this image with its `captureId`; take a new one after the screen changes. `displays` lists monitors for `displayId`.",
+      "See the user's Mac screen. On the initial verification image, repeat this call with visionCode from the image before acting. Never ask the user to read it. Works only in a thread where the user turned on Control Mac; if refused, ask them to and stop. Other computer_* tools take pixels of this image with its `captureId`; take a new one after the screen changes. `displays` lists monitors for `displayId`.",
     parameters: Schema.Struct({
+      visionCode: Schema.optional(
+        Schema.String.annotate({
+          description: "Five digits from the initial image capability check, only when requested.",
+        }),
+      ),
+      live: Schema.optional(
+        Schema.Boolean.annotate({
+          description:
+            "Use a local 15 fps screen stream for interactive tasks. Call again to read the latest frame and any on-device speech the user shared from the Mac menu. Partial transcripts can change. Never repeat an action for the same utterance.",
+        }),
+      ),
+      waitForChange: Schema.optional(
+        Schema.Boolean.annotate({
+          description:
+            "With sinceCaptureId, retry locally after 100, 200 and 400 ms while unchanged, instead of calling computer_wait.",
+        }),
+      ),
+      compact: Schema.optional(
+        Schema.Boolean.annotate({
+          description:
+            "Limit the long edge to 768 pixels for quick checks. Use the returned pixel coordinates.",
+        }),
+      ),
+      sinceCaptureId: Schema.optional(
+        Schema.String.annotate({
+          description:
+            "To check for changes, pass the last captureId with the same display and compact setting. If unchanged, reuse that image and captureId.",
+        }),
+      ),
       displayId: Schema.optional(
         Schema.Int.annotate({ description: "A monitor from `displays`. Default: main." }),
       ),
     }),
-    success: Schema.Struct({
-      captureId: Schema.String,
-      displayId: Schema.Int,
-      displays: Schema.Array(
-        Schema.Struct({ id: Schema.Int, name: Schema.String, main: Schema.Boolean }),
-      ),
-      screen: Schema.String,
-      app: Schema.optional(Schema.String),
-      windowTitle: Schema.optional(Schema.String),
-      screenshot: Schema.Struct({
-        mimeType: Schema.Literal("image/png"),
-        data: Schema.String,
-        width: Schema.Int,
-        height: Schema.Int,
+    success: Schema.Union([
+      Schema.Struct({
+        verification: Schema.String,
+        screenshot: Schema.Struct({
+          mimeType: Schema.Literal("image/png"),
+          data: Schema.String,
+          width: Schema.Int,
+          height: Schema.Int,
+        }),
       }),
-    }),
+      Schema.Struct({
+        captureId: Schema.String,
+        displayId: Schema.Int,
+        displays: Schema.Array(
+          Schema.Struct({ id: Schema.Int, name: Schema.String, main: Schema.Boolean }),
+        ),
+        screen: Schema.String,
+        app: Schema.optional(Schema.String),
+        windowTitle: Schema.optional(Schema.String),
+        ...ComputerUseVoice.fields,
+        unchanged: Schema.optional(Schema.Boolean),
+        screenshot: Schema.optional(
+          Schema.Struct({
+            mimeType: Schema.Literal("image/png"),
+            data: Schema.String,
+            width: Schema.Int,
+            height: Schema.Int,
+          }),
+        ),
+      }),
+    ]),
     failure: ComputerToolFailure,
     dependencies,
   }),
@@ -125,6 +174,19 @@ const ComputerKeyboardTool = computerTool(
   false,
 );
 
+const ComputerBackgroundTool = computerTool(
+  Tool.make("computer_background", {
+    description:
+      "Press a uniquely labelled accessible button or link in a running Mac app by bundle ID and exact label. Supply text to replace a labelled non-secure text field instead. Does not move the pointer or activate the app. Verify the result.",
+    parameters: ComputerUseBackground,
+    success: Done,
+    failure: ComputerToolFailure,
+    dependencies,
+  }),
+  "Control background Mac app",
+  false,
+);
+
 const ComputerOpenAppTool = computerTool(
   Tool.make("computer_open_app", {
     description: "Open or bring to front a Mac app by name or bundle id, such as TextEdit.",
@@ -177,6 +239,7 @@ export const ComputerStandardToolkit = Toolkit.make(
   ComputerMouseTool,
   ComputerScrollTool,
   ComputerKeyboardTool,
+  ComputerBackgroundTool,
   ComputerOpenAppTool,
   ComputerWaitTool,
   ComputerStopTool,
@@ -187,6 +250,7 @@ export const ComputerUseToolkit = Toolkit.make(
   ComputerMouseTool,
   ComputerScrollTool,
   ComputerKeyboardTool,
+  ComputerBackgroundTool,
   ComputerOpenAppTool,
   ComputerWaitTool,
   ComputerStopTool,

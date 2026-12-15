@@ -5,7 +5,6 @@ import {
   computerUseHasStopShortcut,
   computerUseHolder,
   computerUseIsOn,
-  computerUseProviderList,
   computerUsePermissionLabel,
   computerUseStep,
 } from "@t3tools/client-runtime/state/computerUse";
@@ -15,7 +14,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { ComputerUseStatus, EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { T, useGT, useLocale, useMessages, Var } from "gt-react";
+import { T, useGT, useMessages, Var } from "gt-react";
 import { MonitorIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -105,7 +104,6 @@ function ComputerUsePanel({
 }) {
   const gt = useGT();
   const messages = useMessages();
-  const language = useLocale();
   const environmentLabel = useEnvironment(environmentId)?.label ?? "";
   const options = { reportFailure: false };
   const setEnabled = useAtomCommand(computerUseEnvironment.setEnabled, options);
@@ -167,7 +165,7 @@ function ComputerUsePanel({
               <T>
                 This thread's agent will see the screen of the Mac that runs{" "}
                 <Var>{environmentLabel}</Var> and use its mouse and keyboard until control stops.
-                Works with <Var>{computerUseProviderList(language, messages)}</Var>.
+                The model must pass an image check through MCP.
               </T>
             </p>
             <StopHint status={status} />

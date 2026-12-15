@@ -1,17 +1,25 @@
 // The OS calls behind computer use. Every decision (who may act, where a point lands, what is
 // still held, when to stop) is made in apps/desktop/src/computerUse; this process only performs
 // one call per request and never logs what it captures or types.
+import AVFoundation
+import Speech
+import CoreImage
+import LocalAuthentication
 import AppKit
 import ApplicationServices
 import Carbon
+import CryptoKit
 import ImageIO
 import ScreenCaptureKit
 import UniformTypeIdentifiers
 
 struct Failure: Error { let message: String }
 
+let outputLock = NSLock()
 func emit(_ object: [String: Any]) {
     guard let data = try? JSONSerialization.data(withJSONObject: object) else { return }
+    outputLock.lock()
+    defer { outputLock.unlock() }
     FileHandle.standardOutput.write(data)
     FileHandle.standardOutput.write(Data([10]))
 }
@@ -43,6 +51,491 @@ func displays() -> [[String: Any]] {
     }
 }
 
+// All lifecycle changes run on the main queue. The sample queue retains only the latest surface.
+@available(macOS 14.0, *)
+final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
+    static var current: LiveDisplay?
+    let display: CGDirectDisplayID
+    let width: Int
+    let height: Int
+    private let queue = DispatchQueue(label: "gustaf.live.frame")
+    private var latest: CVPixelBuffer?
+    private var lastSample = DispatchTime.now()
+    private var stream: SCStream?
+    private let renderer = CIContext(options: [.cacheIntermediates: false])
+
+    init(_ display: CGDirectDisplayID, _ width: Int, _ height: Int) {
+        self.display = display
+        self.width = width
+        self.height = height
+    }
+
+    func start() {
+        SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true) { [weak self] content, _ in
+            DispatchQueue.main.async {
+                guard let self, LiveDisplay.current === self else { return }
+                guard let target = content?.displays.first(where: { $0.displayID == self.display }) else {
+                    LiveDisplay.current = nil
+                    return
+                }
+                let config = SCStreamConfiguration()
+                config.width = self.width
+                config.height = self.height
+                config.queueDepth = 3
+                config.minimumFrameInterval = CMTime(value: 1, timescale: 15)
+                config.pixelFormat = kCVPixelFormatType_32BGRA
+                config.showsCursor = true
+                let stream = SCStream(filter: SCContentFilter(display: target, excludingWindows: content?.windows.filter { $0.owningApplication?.processID == getpid() } ?? []),
+                                      configuration: config, delegate: self)
+                do {
+                    try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: self.queue)
+                    self.stream = stream
+                    stream.startCapture { [weak self] error in
+                        if error != nil { self?.failed() }
+                    }
+                } catch { self.failed() }
+            }
+        }
+    }
+
+    func stream(_ stream: SCStream, didStopWithError error: Error) { failed() }
+
+    private func failed() {
+        DispatchQueue.main.async { [weak self] in
+            if let self, LiveDisplay.current === self { self.stop(); LiveDisplay.current = nil }
+        }
+    }
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard sample.isValid,
+              let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
+              let status = attachments.first?[.status] as? Int else { latest = nil; return }
+        lastSample = .now()
+        if status == SCFrameStatus.idle.rawValue { return }
+        latest = status == SCFrameStatus.complete.rawValue ? sample.imageBuffer : nil
+    }
+
+    func invalidate() {
+        queue.sync { latest = nil }
+    }
+
+    func image() -> CGImage? {
+        guard let buffer = queue.sync(execute: { DispatchTime.now() < lastSample + .milliseconds(250) ? latest : nil }) else { return nil }
+        let image = CIImage(cvPixelBuffer: buffer)
+        return renderer.createCGImage(image, from: image.extent)
+    }
+
+    func stop() {
+        stream?.stopCapture(completionHandler: nil)
+        stream = nil
+        queue.sync { latest = nil }
+    }
+}
+
+
+var liveExpiry: Timer?
+var voiceAuth: LAContext?
+var voiceTask: SFSpeechRecognitionTask?
+var voiceEngine: AVAudioEngine?
+var speechRequest: SFSpeechAudioBufferRecognitionRequest?
+var transcript = ""
+var voiceState = "off"
+var voiceGeneration = 0
+
+func stopVoice() {
+    voiceGeneration += 1
+    voiceAuth?.invalidate()
+    voiceAuth = nil
+    voiceEngine?.stop()
+    voiceEngine?.inputNode.removeTap(onBus: 0)
+    voiceEngine = nil
+    speechRequest?.endAudio()
+    speechRequest = nil
+    voiceTask?.cancel()
+    voiceTask = nil
+    voiceState = "off"
+    transcript = ""
+}
+
+func stopLive() {
+    liveExpiry?.invalidate()
+    liveExpiry = nil
+    if #available(macOS 14.0, *) {
+        LiveDisplay.current?.stop()
+        LiveDisplay.current = nil
+    }
+    stopVoice()
+}
+
+func refreshLive() {
+    liveExpiry?.invalidate()
+    liveExpiry = Timer.scheduledTimer(withTimeInterval: 30, repeats: false) { _ in stopLive() }
+}
+
+func toggleVoice(locale: String) {
+    let running = voiceEngine != nil || voiceAuth != nil || voiceState == "requesting"
+    stopVoice()
+    if running { return }
+    let auth = LAContext()
+    voiceAuth = auth
+    voiceState = "authorizing"
+    refreshLive()
+    let reason = Locale.preferredLanguages.first?.hasPrefix("ru") == true
+        ? "Передавать распознанную речь активному агенту Gustaf"
+        : "Share on-device speech transcripts with the active Gustaf agent"
+    auth.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { [weak auth] allowed, _ in
+        DispatchQueue.main.async {
+            guard let auth, auth === voiceAuth else { return }
+            voiceAuth = nil
+            guard allowed else { stopVoice(); return }
+            startVoice(locale: locale)
+        }
+    }
+}
+
+func startVoice(locale: String) {
+    refreshLive()
+    let generation = voiceGeneration
+    voiceState = "requesting"
+    AVCaptureDevice.requestAccess(for: .audio) { allowed in
+        DispatchQueue.main.async {
+            guard generation == voiceGeneration else { return }
+            guard allowed else { voiceState = "microphone-denied"; return }
+            SFSpeechRecognizer.requestAuthorization { auth in
+                DispatchQueue.main.async {
+                    guard generation == voiceGeneration else { return }
+                    guard auth == .authorized else { voiceState = "speech-denied"; return }
+                    let preferred = SFSpeechRecognizer.supportedLocales().filter {
+                        $0.languageCode == locale.split(separator: "-").first.map(String.init)
+                    }.sorted { $0.identifier < $1.identifier }
+                    let speechLocale = preferred.first(where: { $0.identifier == Locale.current.identifier })
+                        ?? preferred.first(where: { $0.identifier == "en_US" || $0.identifier == "ru_RU" })
+                        ?? preferred.first ?? Locale.current
+                    guard let recognizer = SFSpeechRecognizer(locale: speechLocale),
+                          recognizer.supportsOnDeviceRecognition, recognizer.isAvailable else {
+                        voiceState = "on-device-speech-unavailable"
+                        return
+                    }
+                    let engine = AVAudioEngine()
+                    let node = engine.inputNode
+                    let format = node.outputFormat(forBus: 0)
+                    guard format.channelCount > 0, format.sampleRate > 0 else { voiceState = "no-input"; return }
+                    let request = SFSpeechAudioBufferRecognitionRequest()
+                    request.requiresOnDeviceRecognition = true
+                    request.shouldReportPartialResults = true
+                    speechRequest = request
+                    voiceEngine = engine
+                    node.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+                        request.append(buffer)
+                    }
+                    do { try engine.start() } catch { stopVoice(); voiceState = "audio-error"; return }
+                    voiceState = "listening"
+                    voiceTask = recognizer.recognitionTask(with: request) { result, error in
+                        DispatchQueue.main.async {
+                            guard generation == voiceGeneration else { return }
+                            if let result { transcript = String(result.bestTranscription.formattedString.suffix(2000)) }
+                            if result?.isFinal == true || error != nil {
+                                let final = transcript
+                                stopVoice()
+                                transcript = final
+                                voiceState = error == nil ? "final" : "speech-error"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+func liveFrame(_ display: CGDirectDisplayID, width: Int, height: Int) -> CGImage? {
+    guard #available(macOS 14.0, *) else { return nil }
+    let source = DispatchQueue.main.sync { () -> LiveDisplay? in
+        refreshLive()
+        if let current = LiveDisplay.current, current.display == display, current.width == width, current.height == height {
+            return current
+        }
+        LiveDisplay.current?.stop()
+        let next = LiveDisplay(display, width, height)
+        LiveDisplay.current = next
+        next.start()
+        return nil
+    }
+    return source?.image()
+}
+
+func background(_ request: [String: Any]) throws {
+    guard AXIsProcessTrusted(), let bundle = request["bundle"] as? String,
+          let label = request["label"] as? String, !label.isEmpty else { throw Failure(message: "invalid-target") }
+    let apps = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).filter { $0.bundleIdentifier == bundle }
+    guard apps.count == 1, let app = apps.first else { throw Failure(message: "app-not-unique") }
+    let root = AXUIElementCreateApplication(app.processIdentifier)
+    let deadline = DispatchTime.now() + .milliseconds(1500)
+    func attribute(_ element: AXUIElement, _ name: String) throws -> CFTypeRef? {
+        guard DispatchTime.now() < deadline else { throw Failure(message: "accessibility-timeout") }
+        var value: CFTypeRef?
+        let status = AXUIElementCopyAttributeValue(element, name as CFString, &value)
+        if status == .attributeUnsupported || status == .noValue { return nil }
+        guard status == .success else { throw Failure(message: "accessibility-unavailable") }
+        return value
+    }
+    AXUIElementSetMessagingTimeout(root, 0.15)
+    guard let windows = try attribute(root, kAXWindowsAttribute) as? [AXUIElement] else {
+        throw Failure(message: "no-window")
+    }
+    let text = request["text"] as? String
+    var stack = windows
+    var match: AXUIElement?
+    var visited = 0
+    while let element = stack.popLast() {
+        visited += 1
+        guard visited <= 600 else { throw Failure(message: "accessibility-tree-too-large") }
+        AXUIElementSetMessagingTimeout(element, 0.15)
+        let role = try attribute(element, kAXRoleAttribute) as? String ?? ""
+        let roles = text == nil ? ["AXButton", "AXCheckBox", "AXRadioButton", "AXLink"] : ["AXTextField", "AXTextArea"]
+        if roles.contains(role), try attribute(element, kAXSubroleAttribute) as? String != "AXSecureTextField" {
+            for name in [kAXTitleAttribute, kAXDescriptionAttribute, kAXPlaceholderValueAttribute] {
+                if try attribute(element, name) as? String == label {
+                    guard match == nil else { throw Failure(message: "ambiguous-element") }
+                    match = element
+                    break
+                }
+            }
+        }
+        if let children = try attribute(element, kAXChildrenAttribute) as? [AXUIElement] {
+            guard children.count + stack.count <= 600 else { throw Failure(message: "accessibility-tree-too-large") }
+            stack.append(contentsOf: children)
+        }
+    }
+    guard let target = match, !app.isTerminated, !IsSecureEventInputEnabled(),
+          (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool != true,
+          try attribute(target, kAXEnabledAttribute) as? Bool == true else { throw Failure(message: "element-unavailable") }
+    let result: AXError
+    if let text {
+        result = AXUIElementSetAttributeValue(target, kAXValueAttribute as CFString, text as CFString)
+    } else {
+        result = AXUIElementPerformAction(target, kAXPressAction as CFString)
+    }
+    guard result == .success else { throw Failure(message: "background-action-failed") }
+    if #available(macOS 14.0, *) { DispatchQueue.main.async { AgentPreview.current?.follow(app.processIdentifier) } }
+}
+
+func visionCheck() throws -> [String: Any] {
+    let code = String(Int.random(in: 10000...99999))
+    guard let bitmap = CGContext(data: nil, width: 320, height: 100, bitsPerComponent: 8,
+                                 bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+        throw Failure(message: "image-failed")
+    }
+    bitmap.setFillColor(CGColor(gray: 1, alpha: 1))
+    bitmap.fill(CGRect(x: 0, y: 0, width: 320, height: 100))
+    let font = CTFontCreateWithName("Menlo-Bold" as CFString, 56, nil)
+    let line = CTLineCreateWithAttributedString(NSAttributedString(string: code, attributes: [
+        .font: font, .foregroundColor: CGColor(gray: 0, alpha: 1)
+    ]))
+    bitmap.textPosition = CGPoint(x: 75, y: 30)
+    CTLineDraw(line, bitmap)
+    guard let image = bitmap.makeImage() else { throw Failure(message: "image-failed") }
+    return ["code": code, "png": try encodePNG(image)]
+}
+
+@available(macOS 14.0, *)
+final class AgentPreview: NSObject {
+    static var current: AgentPreview?
+    private let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 390, height: 266),
+                                styleMask: [.nonactivatingPanel, .borderless, .resizable],
+                                backing: .buffered, defer: false)
+    private let image = NSImageView()
+    private let title = NSTextField(labelWithString: "Gustaf")
+    private let collapse = NSButton()
+    private let marker = NSView()
+    private var timer: Timer?
+    private var busy = false
+    private var expanded: NSSize?
+    private var target: pid_t?
+    private var backgroundUntil = Date.distantPast
+    private var bounds = CGRect.zero
+    private var generation = 0
+    private var click = 0
+    private var typingUntil = Date.distantPast
+
+    init(locale: String) {
+        super.init()
+        panel.isFloatingPanel = true
+        panel.hidesOnDeactivate = false
+        panel.isMovableByWindowBackground = true
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.sharingType = .none
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        panel.minSize = NSSize(width: 250, height: 155)
+        let root = NSVisualEffectView(frame: panel.contentView!.bounds)
+        root.material = .hudWindow
+        root.state = .active
+        root.appearance = NSAppearance(named: .darkAqua)
+        root.wantsLayer = true
+        root.layer?.cornerRadius = 16
+        root.layer?.masksToBounds = true
+        panel.contentView = root
+        title.font = .systemFont(ofSize: 13, weight: .semibold)
+        title.lineBreakMode = .byTruncatingTail
+        image.imageScaling = .scaleProportionallyUpOrDown
+        let stop = NSButton()
+        let russian = locale == "ru"
+        for (button, symbol, label, action) in [
+            (collapse, "chevron.down", russian ? "Свернуть или развернуть" : "Collapse or expand", #selector(toggle)),
+            (stop, "stop.circle.fill", russian ? "Остановить управление" : "Stop control", #selector(end))
+        ] {
+            button.isBordered = false
+            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+            button.toolTip = label
+            button.target = self
+            button.action = action
+            button.imageScaling = .scaleProportionallyUpOrDown
+        }
+        stop.contentTintColor = .systemRed
+        for view in [image, title, collapse, stop] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            root.addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            title.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 14),
+            title.centerYAnchor.constraint(equalTo: stop.centerYAnchor),
+            title.trailingAnchor.constraint(lessThanOrEqualTo: collapse.leadingAnchor, constant: -6),
+            stop.topAnchor.constraint(equalTo: root.topAnchor, constant: 6),
+            stop.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -9),
+            collapse.trailingAnchor.constraint(equalTo: stop.leadingAnchor, constant: -5),
+            collapse.centerYAnchor.constraint(equalTo: stop.centerYAnchor),
+            stop.widthAnchor.constraint(equalToConstant: 28), stop.heightAnchor.constraint(equalToConstant: 28),
+            collapse.widthAnchor.constraint(equalToConstant: 26), collapse.heightAnchor.constraint(equalToConstant: 26),
+            image.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 5),
+            image.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -5),
+            image.topAnchor.constraint(equalTo: root.topAnchor, constant: 40),
+            image.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -4)
+        ])
+        marker.wantsLayer = true
+        marker.layer?.cornerRadius = 9
+        marker.layer?.borderWidth = 2
+        marker.layer?.borderColor = NSColor.white.cgColor
+        marker.layer?.backgroundColor = NSColor.systemBlue.withAlphaComponent(0.7).cgColor
+        marker.isHidden = true
+        image.addSubview(marker)
+        if let area = NSScreen.main?.visibleFrame {
+            panel.setFrameOrigin(NSPoint(x: area.maxX - 410, y: area.minY + 20))
+        }
+        panel.orderFrontRegardless()
+        timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.refresh() }
+    }
+
+    func hideContent() {
+        clear()
+        title.stringValue = "Gustaf"
+    }
+
+    @objc private func end() {
+        timer?.invalidate()
+        clear()
+        panel.orderOut(nil)
+        stopLive()
+        emit(["id": 0, "error": "stop-control"])
+    }
+
+    private func clear() {
+        generation += 1
+        image.image = nil
+        marker.isHidden = true
+        bounds = .zero
+    }
+
+    @objc private func toggle() {
+        clear()
+        let old = panel.frame
+        let size = expanded ?? NSSize(width: old.width, height: 44)
+        expanded = expanded == nil ? old.size : nil
+        panel.minSize = NSSize(width: 250, height: expanded == nil ? 155 : 44)
+        panel.maxSize = NSSize(width: 8000, height: expanded == nil ? 8000 : 44)
+        collapse.image = NSImage(systemSymbolName: expanded == nil ? "chevron.down" : "chevron.up", accessibilityDescription: collapse.toolTip)
+        panel.setFrame(NSRect(x: old.minX, y: old.maxY - size.height, width: size.width, height: size.height), display: true)
+        refresh()
+    }
+
+    func follow(_ pid: pid_t) {
+        if target != pid { clear() }
+        target = pid
+        backgroundUntil = Date().addingTimeInterval(4)
+        refresh()
+    }
+
+    func beforeInput(_ kind: String, point: CGPoint) {
+        backgroundUntil = .distantPast
+        if kind == "key" || kind == "text" {
+            typingUntil = Date().addingTimeInterval(0.8)
+            return
+        }
+        // Agent screenshots exclude the floating panel. Keep it out of the way of the real click.
+        guard let primary = NSScreen.screens.first, let area = panel.screen?.visibleFrame else { return }
+        let position = NSPoint(x: point.x, y: primary.frame.maxY - point.y)
+        guard panel.frame.contains(position) else { return }
+        let x = position.x > area.midX ? area.minX + 12 : area.maxX - panel.frame.width - 12
+        let y = position.y > area.midY ? area.minY + 12 : area.maxY - panel.frame.height - 12
+        panel.setFrameOrigin(NSPoint(x: x, y: y))
+    }
+
+    func mark(_ point: CGPoint) {
+        guard bounds.contains(point), !image.isHidden else { return }
+        let box = image.bounds
+        let scale = min(box.width / bounds.width, box.height / bounds.height)
+        marker.frame = CGRect(x: box.midX + (point.x - bounds.midX) * scale - 9,
+                              y: box.midY - (point.y - bounds.midY) * scale - 9, width: 18, height: 18)
+        marker.isHidden = false
+        click += 1
+        let id = click
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { [weak self] in
+            if self?.click == id { self?.marker.isHidden = true }
+        }
+    }
+
+    private func refresh() {
+        guard expanded == nil, !busy else { return }
+        let locked = (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool
+        guard locked == false || locked == nil, !IsSecureEventInputEnabled(), CGPreflightScreenCaptureAccess(),
+              let front = NSWorkspace.shared.frontmostApplication,
+              !["com.apple.SecurityAgent","com.apple.loginwindow","com.apple.UserNotificationCenter"].contains(front.bundleIdentifier ?? "") else {
+            clear()
+            title.stringValue = "Gustaf"
+            return
+        }
+        let pid = Date() < backgroundUntil ? target ?? front.processIdentifier : front.processIdentifier
+        if target != pid { clear(); target = pid }
+        let revision = generation
+        busy = true
+        Task { @MainActor in
+            defer { busy = false }
+            do {
+                let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
+                guard revision == generation else { return }
+                guard let window = content.windows.first(where: {
+                    $0.owningApplication?.processID == pid && $0.windowLayer == 0 &&
+                    $0.frame.width > 60 && $0.frame.height > 40 && ($0.isOnScreen || Date() < backgroundUntil)
+                }) else { clear(); return }
+                title.stringValue = (Date() < typingUntil ? "⌨  " : "") + (window.owningApplication?.applicationName ?? "Gustaf")
+                let config = SCStreamConfiguration()
+                let scale = min(1, 840 / max(window.frame.width,window.frame.height))
+                config.width = max(1, Int(window.frame.width * scale))
+                config.height = max(1, Int(window.frame.height * scale))
+                config.showsCursor = true
+                config.ignoreShadowsSingleWindow = true
+                let frame = try await SCScreenshotManager.captureImage(
+                    contentFilter: SCContentFilter(desktopIndependentWindow: window), configuration: config)
+                guard revision == generation, !IsSecureEventInputEnabled() else { return }
+                bounds = window.frame
+                image.image = NSImage(cgImage: frame, size: .zero)
+            } catch { clear() }
+        }
+    }
+}
+
 func encodePNG(_ image: CGImage) throws -> String {
     let data = NSMutableData()
     guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else {
@@ -53,9 +546,12 @@ func encodePNG(_ image: CGImage) throws -> String {
     return (data as Data).base64EncodedString()
 }
 
-func capture(_ display: CGDirectDisplayID, width: Int, height: Int) throws -> [String: Any] {
+func capture(_ display: CGDirectDisplayID, width: Int, height: Int, previous: String?, live: Bool) throws -> [String: Any] {
     guard #available(macOS 14.0, *) else { throw Failure(message: "capture-requires-macos-14") }
     guard CGPreflightScreenCaptureAccess() else { throw Failure(message: "screen-recording-denied") }
+    if live, let image = liveFrame(display, width: width, height: height) {
+        return try encodeFrame(image, previous: previous)
+    }
     var captured: CGImage?
     var failure: String?
     let done = DispatchSemaphore(value: 0)
@@ -69,7 +565,7 @@ func capture(_ display: CGDirectDisplayID, width: Int, height: Int) throws -> [S
         configuration.width = width
         configuration.height = height
         configuration.showsCursor = true
-        SCScreenshotManager.captureImage(contentFilter: SCContentFilter(display: target, excludingWindows: []),
+        SCScreenshotManager.captureImage(contentFilter: SCContentFilter(display: target, excludingWindows: content?.windows.filter { $0.owningApplication?.processID == getpid() } ?? []),
                                          configuration: configuration) { image, _ in
             captured = image
             if image == nil { failure = "capture-failed" }
@@ -78,7 +574,14 @@ func capture(_ display: CGDirectDisplayID, width: Int, height: Int) throws -> [S
     }
     guard done.wait(timeout: .now() + 15) == .success else { throw Failure(message: "capture-timed-out") }
     guard let image = captured else { throw Failure(message: failure ?? "capture-failed") }
-    return ["data": try encodePNG(image), "width": image.width, "height": image.height]
+    return try encodeFrame(image, previous: previous)
+}
+
+func encodeFrame(_ image: CGImage, previous: String?) throws -> [String: Any] {
+    guard let pixels = image.dataProvider?.data else { throw Failure(message: "capture-failed") }
+    let digest = Data(SHA256.hash(data: pixels as Data)).base64EncodedString()
+    let data = digest == previous ? "" : try encodePNG(image)
+    return ["data": data, "digest": digest, "width": image.width, "height": image.height]
 }
 
 func context() -> [String: Any] {
@@ -121,6 +624,9 @@ func mouseTypes(_ button: String) -> (down: CGEventType, up: CGEventType, drag: 
 
 func input(_ request: [String: Any]) throws {
     let point = CGPoint(x: request["x"] as? Double ?? 0, y: request["y"] as? Double ?? 0)
+    if #available(macOS 14.0, *), let kind = request["kind"] as? String {
+        DispatchQueue.main.sync { AgentPreview.current?.beforeInput(kind, point: point) }
+    }
     switch request["kind"] as? String {
     case "move":
         if let button = request["dragging"] as? String {
@@ -136,6 +642,7 @@ func input(_ request: [String: Any]) throws {
         let event = CGEvent(mouseEventSource: source, mouseType: down ? types.down : types.up, mouseCursorPosition: point, mouseButton: types.button)
         event?.setIntegerValueField(.mouseEventClickState, value: Int64(request["clicks"] as? Int ?? 1))
         try post(event)
+        if down, #available(macOS 14.0, *) { DispatchQueue.main.async { AgentPreview.current?.mark(point) } }
         if down { heldButtons.insert(button) } else { heldButtons.remove(button) }
     case "scroll":
         try post(CGEvent(scrollWheelEvent2Source: source, units: .line, wheelCount: 2,
@@ -198,18 +705,53 @@ func openSettings(_ permission: String) {
     }
 }
 
+func invalidateFrame() {
+    if #available(macOS 14.0, *) {
+        DispatchQueue.main.sync { LiveDisplay.current?.invalidate() }
+    }
+}
+
 func handle(_ request: [String: Any]) throws -> Any {
     switch request["op"] as? String {
+    case "vision": return try visionCheck()
+    case "preview":
+        if #available(macOS 14.0, *) {
+            DispatchQueue.main.sync {
+                if AgentPreview.current == nil { AgentPreview.current = AgentPreview(locale: request["locale"] as? String ?? "") }
+            }
+        }
+        return NSNull()
     case "permissions":
         return ["screenRecording": CGPreflightScreenCaptureAccess(), "accessibility": AXIsProcessTrusted()]
     case "open-settings": openSettings(request["permission"] as? String ?? ""); return NSNull()
     case "displays": return displays()
-    case "context": return context()
+    case "context":
+        let info = context()
+        if info["screenLocked"] as? Bool == true || info["secureInput"] as? Bool == true {
+            DispatchQueue.main.sync { stopLive() }
+        }
+        return info
+    case "background": try background(request); invalidateFrame(); return NSNull()
+    case "voice":
+        guard AXIsProcessTrusted(), CGPreflightScreenCaptureAccess() else { throw Failure(message: "accessibility-denied") }
+        DispatchQueue.main.sync { toggleVoice(locale: request["locale"] as? String ?? "") }
+        return NSNull()
     case "capture":
-        return try capture(CGDirectDisplayID(request["display"] as? Int ?? 0),
-                           width: request["width"] as? Int ?? 0, height: request["height"] as? Int ?? 0)
-    case "input": try input(request); return NSNull()
-    case "activate": try activate(request["app"] as? String ?? ""); return NSNull()
+        let live = request["live"] as? Bool == true
+        if !live { DispatchQueue.main.sync { stopLive() } }
+        var result = try capture(CGDirectDisplayID(request["display"] as? Int ?? 0),
+                           width: request["width"] as? Int ?? 0, height: request["height"] as? Int ?? 0,
+                           previous: request["previous"] as? String, live: live)
+        DispatchQueue.main.sync {
+            if IsSecureEventInputEnabled() { stopLive() }
+            if live && voiceState != "off" {
+                result["voiceState"] = voiceState
+                if !transcript.isEmpty { result["transcript"] = transcript }
+            }
+        }
+        return result
+    case "input": try input(request); invalidateFrame(); return NSNull()
+    case "activate": try activate(request["app"] as? String ?? ""); invalidateFrame(); return NSNull()
     default: throw Failure(message: "unknown-op")
     }
 }
@@ -258,7 +800,17 @@ if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--hold-lock"
     holdLock(CommandLine.arguments[2])
 }
 
-NSApplication.shared.setActivationPolicy(.prohibited)
+NSApplication.shared.setActivationPolicy(.accessory)
+for notification in [NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.willSleepNotification] {
+    NSWorkspace.shared.notificationCenter.addObserver(forName: notification, object: nil, queue: .main) { _ in
+        stopLive()
+        if #available(macOS 14.0, *) { AgentPreview.current?.hideContent() }
+    }
+}
+DistributedNotificationCenter.default().addObserver(forName: Notification.Name("com.apple.screenIsLocked"), object: nil, queue: .main) { _ in
+        stopLive()
+        if #available(macOS 14.0, *) { AgentPreview.current?.hideContent() }
+    }
 Thread.detachNewThread {
     while let line = readLine() {
         guard line.utf8.count <= 64 * 1024, let data = line.data(using: .utf8),

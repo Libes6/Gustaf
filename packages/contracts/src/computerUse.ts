@@ -114,8 +114,16 @@ export const ComputerUseCaptureGeometry = Schema.Struct({
 export type ComputerUseCaptureGeometry = typeof ComputerUseCaptureGeometry.Type;
 
 /** As the executor sends it: the PNG inline, base64. Never log `data`. */
+export const ComputerUseVoice = Schema.Struct({
+  voiceState: Schema.optionalKey(Schema.String),
+  transcript: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(4000))),
+});
+export type ComputerUseVoice = typeof ComputerUseVoice.Type;
+
 export const ComputerUseExecutorScreenshot = Schema.Struct({
+  ...ComputerUseVoice.fields,
   ...ComputerUseCaptureGeometry.fields,
+  unchanged: Schema.optional(Schema.Boolean),
   mimeType: Schema.Literal("image/png"),
   data: Schema.String,
 });
@@ -132,7 +140,15 @@ export const ComputerUseButton = Schema.Literals(["left", "right", "middle"]);
 export type ComputerUseButton = typeof ComputerUseButton.Type;
 
 /** The executor checks bounds again; these limits only fail early. */
+export const ComputerUseBackground = Schema.Struct({
+  bundle: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
+  label: TrimmedNonEmptyString.check(Schema.isMaxLength(300)),
+  text: Schema.optional(Schema.String.check(Schema.isMaxLength(4000))),
+});
+export type ComputerUseBackground = typeof ComputerUseBackground.Type;
+
 export const ComputerUseAction = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("background"), ...ComputerUseBackground.fields }),
   Schema.Struct({ type: Schema.Literal("move"), at: ComputerUseImagePoint }),
   Schema.Struct({
     type: Schema.Literal("click"),
@@ -213,12 +229,15 @@ export const ComputerUseExecutorRequest = Schema.Union([
   Schema.Struct({ op: Schema.Literal("start"), owner: ComputerUseOwner }),
   /** Without a session token, stops whatever session runs: stopping is always allowed. */
   Schema.Struct({ op: Schema.Literal("stop"), sessionToken: Schema.optional(Schema.String) }),
+  Schema.Struct({ op: Schema.Literal("vision"), sessionToken: Schema.String }),
   Schema.Struct({ op: Schema.Literal("displays"), sessionToken: Schema.String }),
   Schema.Struct({ op: Schema.Literal("context"), sessionToken: Schema.String }),
   Schema.Struct({
     op: Schema.Literal("screenshot"),
     sessionToken: Schema.String,
     displayId: Schema.optional(NonNegativeInt),
+    live: Schema.optional(Schema.Boolean),
+    sinceCaptureId: Schema.optional(Schema.String),
     maxWidth: Schema.optional(PositiveInt),
     maxHeight: Schema.optional(PositiveInt),
   }),
@@ -246,20 +265,6 @@ export const ComputerUseExecutorEvent = Schema.Struct({
   status: ComputerUseStatus,
 });
 export type ComputerUseExecutorEvent = typeof ComputerUseExecutorEvent.Type;
-
-/**
- * Drivers whose runtime hands an MCP tool's image content to the model: Claude Agent SDK and
- * Codex app-server pass it natively, OpenCode attaches it as files, Pi copies it into model
- * content (provider-pi rpc.ts). The others are refused: driving a screen blind is unsafe.
- */
-const COMPUTER_USE_IMAGE_DRIVERS: ReadonlySet<string> = new Set([
-  "claudeAgent",
-  "codex",
-  "opencode",
-  "pi",
-]);
-export const computerUseSupportsDriver = (driver: string): boolean =>
-  COMPUTER_USE_IMAGE_DRIVERS.has(driver);
 
 /** An environment without the desktop app's executor, such as one on a VPS. */
 export const COMPUTER_USE_UNSUPPORTED_STATUS: ComputerUseStatus = {

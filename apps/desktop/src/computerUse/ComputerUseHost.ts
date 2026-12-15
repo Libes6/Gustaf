@@ -52,6 +52,7 @@ export class ComputerUseHost extends Context.Service<
     readonly sessionStarted: (
       owner: ComputerUseOwner,
       stop: (reason: ComputerUseLocalStop) => void,
+      voice: () => void,
     ) => Effect.Effect<void, ComputerUseHostError>;
     readonly sessionEnded: Effect.Effect<void>;
     /** Completes when the app starts quitting. */
@@ -71,7 +72,11 @@ const make = Effect.gen(function* () {
     tray = undefined;
   });
 
-  const showIndicator = (owner: ComputerUseOwner, stop: (reason: ComputerUseLocalStop) => void) =>
+  const showIndicator = (
+    owner: ComputerUseOwner,
+    stop: (reason: ComputerUseLocalStop) => void,
+    voice: () => void,
+  ) =>
     Effect.try({
       try: () => {
         const indicator = m(msg("Agent controls Mac"));
@@ -87,6 +92,7 @@ const make = Effect.gen(function* () {
               enabled: false,
             },
             { type: "separator" },
+            { label: m(msg("Start or stop sharing speech with this thread")), click: voice },
             {
               label: m(msg("Stop control ({shortcut})"), { shortcut: EMERGENCY_SHORTCUT }),
               click: () => stop("stopped-by-user"),
@@ -133,7 +139,7 @@ const make = Effect.gen(function* () {
           ),
         );
     }),
-    sessionStarted: Effect.fn("ComputerUseHost.sessionStarted")(function* (owner, stop) {
+    sessionStarted: Effect.fn("ComputerUseHost.sessionStarted")(function* (owner, stop, voice) {
       const registered = yield* Effect.sync(() => {
         try {
           return Electron.globalShortcut.register(EMERGENCY_ACCELERATOR, () =>
@@ -144,7 +150,7 @@ const make = Effect.gen(function* () {
         }
       });
       if (!registered) return yield* new ComputerUseHostError({ reason: "shortcut-unavailable" });
-      yield* showIndicator(owner, stop).pipe(Effect.tapError(() => removeIndicator));
+      yield* showIndicator(owner, stop, voice).pipe(Effect.tapError(() => removeIndicator));
     }),
     sessionEnded: removeIndicator,
     quitRequested: shutdown.awaitRequest,

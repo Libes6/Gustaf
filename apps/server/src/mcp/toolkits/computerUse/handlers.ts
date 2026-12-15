@@ -20,6 +20,7 @@ const caller = McpInvocationContext.McpInvocationContext.pipe(
           }),
         )
       : Effect.succeed({
+          providerSessionId: scope.thread.providerSessionId,
           threadId: scope.thread.threadId,
           providerInstanceId: scope.thread.providerInstanceId,
         }),
@@ -47,22 +48,36 @@ const handlers = {
   computer_screenshot: McpToolAccess.readsAsCaller((input) =>
     Effect.gen(function* () {
       const service = yield* ComputerUseService.ComputerUseService;
-      const shot = yield* service.screenshot(yield* caller, { displayId: input?.displayId });
+      const agent = yield* caller;
+      const challenge = yield* service.verifyVision(agent, input?.visionCode);
+      if (challenge !== undefined)
+        return {
+          verification:
+            "Read the five digits in this test image. Call computer_screenshot again with visionCode and the same options. If no image is visible, stop. Never ask the user for this code.",
+          screenshot: { mimeType: "image/png" as const, data: challenge, width: 320, height: 100 },
+        };
+      const shot = yield* service.screenshot(agent, input ?? {});
       return {
         captureId: shot.geometry.captureId,
         displayId: shot.geometry.displayId,
         displays: shot.displays.map(({ id, name, main }) => ({ id, name, main })),
         screen: shot.context.screen,
+        ...(shot.voiceState === undefined ? {} : { voiceState: shot.voiceState }),
+        ...(shot.transcript === undefined ? {} : { transcript: shot.transcript }),
         ...(shot.context.app === undefined ? {} : { app: shot.context.app.name }),
         ...(shot.context.windowTitle === undefined
           ? {}
           : { windowTitle: shot.context.windowTitle }),
-        screenshot: {
-          mimeType: "image/png" as const,
-          data: shot.png,
-          width: shot.geometry.width,
-          height: shot.geometry.height,
-        },
+        ...(shot.unchanged
+          ? { unchanged: true }
+          : {
+              screenshot: {
+                mimeType: "image/png" as const,
+                data: shot.png,
+                width: shot.geometry.width,
+                height: shot.geometry.height,
+              },
+            }),
       };
     }),
   ),
@@ -106,6 +121,7 @@ const handlers = {
         ? act({ type: "key", keys: input.keys, ...(input.repeat ? { repeat: input.repeat } : {}) })
         : Effect.fail(invalid("Pass exactly one of text or keys.")),
   ),
+  computer_background: McpToolAccess.actsAsCaller((input) => act({ ...input, type: "background" })),
   computer_open_app: McpToolAccess.actsAsCaller((input) =>
     act({ type: "activate", app: input.app }),
   ),

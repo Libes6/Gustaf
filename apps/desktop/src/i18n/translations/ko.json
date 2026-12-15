@@ -31,6 +31,7 @@
   "51ff9cbba00617ec": "다른 Gustaf 서버(예: `t3 serve` 또는 SSH로 시작한 서버)가 이 데이터 폴더을 사용 중입니다(PID {pid}, 포트 {port}). 다른 머신의 Gustaf 앱이 SSH로 시작했다면 그 앱이 서버를 다시 시작합니다. 그 앱에서 해당 SSH 환경을 제거하거나 연결을 끊거나, 앱을 종료하세요. 그런 다음 서버를 중지하고 Gustaf를 다시 여세요. 별도의 T3CODE_HOME을 설정하고 실행 중인 서버와 페어링할 수도 있습니다.",
   "183b2e4ffadc0267": "Agent controls Mac",
   "d19cf87f56a4bcc5": "Controlled by: {owner}",
+  "b60238aa18862754": "이 채팅의 음성 명령 켜기 또는 끄기",
   "bd9eb621bdaa63b2": "Stop control ({shortcut})",
   "6db8628305fc8161": "Allow agents to control this Mac?",
   "e9edfb47f5b2e098": "The agent in the thread you allow will see this Mac's screen and use its mouse and keyboard. You are asked once; later threads are allowed from the app. While an agent is in control, the menu bar says so. To stop: Stop in the thread, Stop control in the menu bar, or {shortcut}.",

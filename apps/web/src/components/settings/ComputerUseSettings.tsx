@@ -6,7 +6,6 @@ import {
   computerUseIsOn,
   computerUseMissingPermissions,
   computerUsePermissionLabel,
-  computerUseProviderList,
 } from "@t3tools/client-runtime/state/computerUse";
 import {
   type AtomCommandResult,
@@ -14,7 +13,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { ComputerUsePermission, ComputerUseStatus } from "@t3tools/contracts";
-import { T, useGT, useLocale, useMessages, Var } from "gt-react";
+import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 
 import {
@@ -70,7 +69,6 @@ function ComputerUseSections({
 }) {
   const gt = useGT();
   const messages = useMessages();
-  const language = useLocale();
   const searchableSetting = useSearchableSetting();
   const environmentId = environment.environmentId;
   const canWrite = useAtomValue(computerUseEnvironment.setEnabled.permissionAtom(environmentId));
@@ -125,8 +123,8 @@ function ComputerUseSections({
         <p className="px-4 pt-3 text-xs text-muted-foreground">
           <T>
             Lets an agent in a thread you allow see the screen of the Mac that runs{" "}
-            <Var>{environment.label}</Var> and use its mouse and keyboard. It works with{" "}
-            <Var>{computerUseProviderList(language, messages)}</Var>, and one thread at a time.
+            <Var>{environment.label}</Var> and use its mouse and keyboard. One thread at a time. The
+            model must pass an image check through MCP.
           </T>
         </p>
         <SettingsRow

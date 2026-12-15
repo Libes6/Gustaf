@@ -13,8 +13,8 @@ import {
   ComputerUseError,
   type ComputerUsePermission,
   ComputerUseStatus,
+  ComputerUseVoice,
   COMPUTER_USE_UNSUPPORTED_STATUS,
-  computerUseSupportsDriver,
   type EnvironmentId,
   type ProviderInstanceId,
   type ThreadId,
@@ -36,13 +36,15 @@ import * as ComputerUseExecutor from "./ComputerUseExecutor.ts";
 
 /** The agent calling a tool: its thread and the provider instance running it. */
 export interface ComputerUseCaller {
+  readonly providerSessionId: string;
   readonly threadId: ThreadId;
   readonly providerInstanceId: ProviderInstanceId;
 }
 
-export interface ComputerUseScreenshot {
+export interface ComputerUseScreenshot extends ComputerUseVoice {
   readonly geometry: ComputerUseCaptureGeometry;
   readonly png: string;
+  readonly unchanged?: boolean;
   readonly displays: ReadonlyArray<ComputerUseDisplay>;
   readonly context: ComputerUseContext;
 }
@@ -67,9 +69,19 @@ export class ComputerUseService extends Context.Service<
     ) => Effect.Effect<ComputerUseStatus, ComputerUseError>;
     /** The user's Stop: ends whichever session runs, at once, from any client. */
     readonly stop: Effect.Effect<ComputerUseStatus, ComputerUseError>;
+    readonly verifyVision: (
+      caller: ComputerUseCaller,
+      code?: string,
+    ) => Effect.Effect<string | undefined, ComputerUseError>;
     readonly screenshot: (
       caller: ComputerUseCaller,
-      input: { readonly displayId?: number | undefined },
+      input: {
+        readonly displayId?: number | undefined;
+        readonly waitForChange?: boolean | undefined;
+        readonly live?: boolean | undefined;
+        readonly compact?: boolean | undefined;
+        readonly sinceCaptureId?: string | undefined;
+      },
     ) => Effect.Effect<ComputerUseScreenshot, ComputerUseError>;
     readonly act: (
       caller: ComputerUseCaller,
@@ -85,10 +97,23 @@ export class ComputerUseService extends Context.Service<
 >()("t3/computerUse/ComputerUseService") {}
 
 interface Grant {
+  vision?: { instance: ProviderInstanceId; session: string; pending?: string };
   readonly threadId: ThreadId;
   readonly sessionToken: string;
 }
 
+const decodeChallenge = Schema.decodeUnknownEffect(
+  Schema.Struct({ code: Schema.String.check(Schema.isPattern(/^[0-9]{5}$/)), png: Schema.String }),
+);
+const matches = (held: Grant, caller: ComputerUseCaller) =>
+  held.vision?.instance === caller.providerInstanceId &&
+  held.vision.session === caller.providerSessionId;
+const needsVision = () =>
+  new ComputerUseError({
+    code: "provider-unsupported",
+    message:
+      "Call computer_screenshot first. Read the verification image and repeat computer_screenshot with visionCode. If you cannot see it, stop and tell the user this session needs MCP image support.",
+  });
 const decodeStatus = Schema.decodeUnknownEffect(ComputerUseStatus);
 const decodeGeometry = Schema.decodeUnknownEffect(CaptureGeometrySchema);
 const decodeDisplays = Schema.decodeUnknownEffect(Schema.Array(DisplaySchema));
@@ -96,7 +121,13 @@ const decodeContext = Schema.decodeUnknownEffect(ContextSchema);
 const decodeSessionToken = Schema.decodeUnknownEffect(
   Schema.Struct({ sessionToken: Schema.String }),
 );
-const decodePng = Schema.decodeUnknownEffect(Schema.Struct({ data: Schema.String }));
+const decodePng = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    ...ComputerUseVoice.fields,
+    data: Schema.String,
+    unchanged: Schema.optional(Schema.Boolean),
+  }),
+);
 
 const malformed = () =>
   new ComputerUseError({ code: "failed", message: "Gustaf's executor sent an unexpected reply." });
@@ -175,10 +206,10 @@ export const make = Effect.gen(function* () {
   ) {
     if (!executor.available) return yield* ComputerUseExecutor.unavailableError();
     const instance = yield* providers.getInstance(caller.providerInstanceId);
-    if (instance === undefined || !computerUseSupportsDriver(instance.driverKind)) {
+    if (instance === undefined) {
       return yield* new ComputerUseError({
         code: "provider-unsupported",
-        message: `Computer use is not supported for this provider (${instance?.driverKind ?? "unknown"}): it does not show tool screenshots to the model, and driving a screen without seeing it is unsafe. Tell the user to switch this thread to Claude, Codex, OpenCode or Pi.`,
+        message: "The provider instance is no longer available.",
       });
     }
     // Behind any stop in progress: once Stop starts, no later action reaches the Mac.
@@ -295,16 +326,57 @@ export const make = Effect.gen(function* () {
           .pipe(Effect.tap(() => Effect.sync(() => (grant = undefined)))),
       )
       .pipe(Effect.andThen(status), Effect.withSpan("ComputerUseService.stop")),
+    verifyVision: Effect.fn("ComputerUseService.verifyVision")(function* (caller, code) {
+      return yield* inSession(caller, (held) =>
+        Effect.gen(function* () {
+          if (matches(held, caller) && held.vision?.pending === undefined) return undefined;
+          if (code !== undefined) {
+            if (!matches(held, caller) || code !== held.vision?.pending) {
+              if (matches(held, caller)) delete held.vision;
+              return yield* needsVision();
+            }
+            held.vision = {
+              instance: caller.providerInstanceId,
+              session: caller.providerSessionId,
+            };
+            return undefined;
+          }
+          const result = yield* executor.request({ op: "vision", sessionToken: held.sessionToken });
+          const challenge = yield* decodeChallenge(result).pipe(Effect.mapError(malformed));
+          held.vision = {
+            instance: caller.providerInstanceId,
+            session: caller.providerSessionId,
+            pending: challenge.code,
+          };
+          return challenge.png;
+        }),
+      );
+    }),
     screenshot: Effect.fn("ComputerUseService.screenshot")(function* (caller, input) {
       return yield* inSession(caller, (held) =>
         Effect.gen(function* () {
-          const shot = yield* executor.request({
+          if (!matches(held, caller) || held.vision?.pending !== undefined)
+            return yield* needsVision();
+          const capture = executor.request({
             op: "screenshot",
             sessionToken: held.sessionToken,
+            ...(input.live ? { live: true } : {}),
+            ...(input.compact ? { maxWidth: 768, maxHeight: 768 } : {}),
+            ...(input.sinceCaptureId === undefined ? {} : { sinceCaptureId: input.sinceCaptureId }),
             ...(input.displayId === undefined ? {} : { displayId: input.displayId }),
           });
+          let shot = yield* capture;
+          let frame = yield* decodePng(shot).pipe(Effect.mapError(malformed));
+          if (input.waitForChange && input.sinceCaptureId) {
+            for (const delay of [100, 200, 400]) {
+              if (!frame.unchanged || frame.transcript) break;
+              yield* Effect.sleep(Duration.millis(delay));
+              shot = yield* capture;
+              frame = yield* decodePng(shot).pipe(Effect.mapError(malformed));
+            }
+          }
           const geometry = yield* decodeGeometry(shot).pipe(Effect.mapError(malformed));
-          const { data } = yield* decodePng(shot).pipe(Effect.mapError(malformed));
+          const { data, unchanged, ...voice } = frame;
           const displays = yield* executor
             .request({ op: "displays", sessionToken: held.sessionToken })
             .pipe(
@@ -313,14 +385,23 @@ export const make = Effect.gen(function* () {
           const context = yield* executor
             .request({ op: "context", sessionToken: held.sessionToken })
             .pipe(Effect.flatMap((value) => decodeContext(value).pipe(Effect.mapError(malformed))));
-          return { geometry, png: data, displays, context };
+          return {
+            geometry,
+            png: data,
+            ...voice,
+            displays,
+            context,
+            ...(unchanged ? { unchanged: true } : {}),
+          };
         }),
       );
     }),
     act: Effect.fn("ComputerUseService.act")(function* (caller, action) {
       yield* Effect.annotateCurrentSpan({ "computerUse.action": action.type });
       yield* inSession(caller, (held) =>
-        executor.request({ op: "act", sessionToken: held.sessionToken, action }),
+        matches(held, caller) && held.vision?.pending === undefined
+          ? executor.request({ op: "act", sessionToken: held.sessionToken, action })
+          : Effect.fail(needsVision()),
       );
     }),
     wait: Effect.fn("ComputerUseService.wait")(function* (caller, seconds) {

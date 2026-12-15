@@ -12,6 +12,8 @@ import {
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import { describe, expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
+import * as Fiber from "effect/Fiber";
+import * as TestClock from "effect/testing/TestClock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -30,8 +32,8 @@ const threadB = ThreadId.make("thread-b");
 const claude = ProviderInstanceId.make("claude");
 const cursor = ProviderInstanceId.make("cursor");
 const removed = ProviderInstanceId.make("removed");
-const callerA = { threadId: threadA, providerInstanceId: claude };
-const callerB = { threadId: threadB, providerInstanceId: claude };
+const callerA = { providerSessionId: "s1", threadId: threadA, providerInstanceId: claude };
+const callerB = { providerSessionId: "s2", threadId: threadB, providerInstanceId: claude };
 const click = { type: "click" as const, at: { captureId: "c1", x: 10, y: 10 } };
 
 const noSession = () =>
@@ -76,6 +78,7 @@ const makeFakeDesktop = Effect.gen(function* () {
         case "set-enabled":
         case "open-permission-settings":
           return Effect.succeed(statusNow());
+        case "vision":
         case "displays":
         case "context":
         case "screenshot":
@@ -83,6 +86,7 @@ const makeFakeDesktop = Effect.gen(function* () {
           if (session === undefined || request.sessionToken !== session.token) {
             return Effect.fail(noSession());
           }
+          if (request.op === "vision") return Effect.succeed({ code: "54789", png: "image" });
           if (request.op === "displays") {
             return Effect.succeed([
               {
@@ -104,7 +108,9 @@ const makeFakeDesktop = Effect.gen(function* () {
               width: 1280,
               height: 720,
               mimeType: "image/png",
-              data: "iVBORw0KGgo=",
+              ...(request.sinceCaptureId === "c1"
+                ? { unchanged: true, data: "" }
+                : { data: "iVBORw0KGgo=" }),
             });
           }
           return Effect.succeed(null);
@@ -191,6 +197,23 @@ const failureCode = <A, R>(effect: Effect.Effect<A, ComputerUseError, R>) =>
   Effect.flip(effect).pipe(Effect.map((error) => error.code));
 
 describe("ComputerUseService", () => {
+  it.effect("bounds local retries and sends compact dimensions to the Mac", () =>
+    Effect.gen(function* () {
+      const { service, desktop } = yield* harness();
+      yield* service.allowThread(threadA);
+      yield* service.verifyVision(callerA);
+      yield* service.verifyVision(callerA, "54789");
+      const pending = yield* service
+        .screenshot(callerA, { sinceCaptureId: "c1", compact: true, waitForChange: true })
+        .pipe(Effect.forkChild);
+      yield* TestClock.adjust("1 second");
+      expect((yield* Fiber.join(pending)).unchanged).toBe(true);
+      const shots = desktop.sent.filter((request) => request.op === "screenshot");
+      expect(shots).toHaveLength(4);
+      expect(shots[0]).toMatchObject({ maxWidth: 768, maxHeight: 768, sinceCaptureId: "c1" });
+    }),
+  );
+
   it.effect("acts only for the thread the user allowed, checking every action", () =>
     Effect.gen(function* () {
       const { service, desktop } = yield* harness();
@@ -202,6 +225,8 @@ describe("ComputerUseService", () => {
         threadId: threadA,
         label: `Title of ${threadA}`,
       });
+      yield* service.verifyVision(callerA);
+      yield* service.verifyVision(callerA, "54789");
       const shot = yield* service.screenshot(callerA, {});
       expect(shot.geometry).toMatchObject({ captureId: "c1", displayId: 2, width: 1280 });
       expect(shot.displays[0]?.bounds.x).toBe(-1920);
@@ -220,22 +245,38 @@ describe("ComputerUseService", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("refuses providers that cannot see screenshots before reaching the Mac", () =>
-    Effect.gen(function* () {
-      const { service, desktop } = yield* harness();
-      yield* service.allowThread(threadA);
-      const error = yield* Effect.flip(
-        service.act({ threadId: threadA, providerInstanceId: cursor }, click),
-      );
-      expect(error.code).toBe("provider-unsupported");
-      expect(error.message).toContain("cursor");
-      expect(
-        yield* failureCode(
-          service.screenshot({ threadId: threadA, providerInstanceId: removed }, {}),
-        ),
-      ).toBe("provider-unsupported");
-      expect(desktop.acted()).toEqual([]);
-    }).pipe(Effect.scoped),
+  it.effect(
+    "checks actual image delivery for each provider session before sharing pixels or acting",
+    () =>
+      Effect.gen(function* () {
+        const { service, desktop } = yield* harness();
+        const agent = { ...callerA, providerInstanceId: cursor };
+        yield* service.allowThread(threadA);
+        expect(yield* failureCode(service.act(agent, click))).toBe("provider-unsupported");
+        expect(yield* service.verifyVision(agent)).toBe("image");
+        expect(yield* failureCode(service.verifyVision(agent, "12345"))).toBe(
+          "provider-unsupported",
+        );
+        expect(yield* failureCode(service.verifyVision(agent, "54789"))).toBe(
+          "provider-unsupported",
+        );
+        expect(yield* failureCode(service.screenshot(agent, {}))).toBe("provider-unsupported");
+        expect(
+          yield* failureCode(service.verifyVision({ ...agent, providerInstanceId: removed })),
+        ).toBe("provider-unsupported");
+        expect(desktop.acted()).toEqual([]);
+        yield* service.verifyVision(agent);
+        yield* service.verifyVision(agent, "54789");
+        yield* service.screenshot(agent, {});
+        yield* service.act(agent, click);
+        expect(
+          yield* failureCode(service.act({ ...agent, providerSessionId: "other" }, click)),
+        ).toBe("provider-unsupported");
+        expect(yield* failureCode(service.act(callerA, click))).toBe("provider-unsupported");
+        yield* service.stop;
+        yield* service.allowThread(threadA);
+        expect(yield* failureCode(service.act(agent, click))).toBe("provider-unsupported");
+      }).pipe(Effect.scoped),
   );
 
   it.effect("the user's Stop ends control at once and nothing runs after it", () =>
@@ -317,6 +358,8 @@ describe("ComputerUseService", () => {
     Effect.gen(function* () {
       const { service, desktop } = yield* harness();
       yield* service.allowThread(threadA);
+      yield* service.verifyVision(callerA);
+      yield* service.verifyVision(callerA, "54789");
       // The desktop ended it without telling; it answers with no-session.
       yield* desktop.executor.request({ op: "stop" });
       expect(yield* failureCode(service.act(callerA, click))).toBe("no-session");

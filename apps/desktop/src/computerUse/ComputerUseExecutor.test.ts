@@ -52,6 +52,8 @@ interface World {
   permissionsFail: boolean;
   displays: ComputerUseDisplay[];
   probe: ComputerUseBackend.ComputerUseProbe;
+  liveStopped?: boolean;
+  backgroundLabel?: string;
   inputs: ComputerUseInput[];
   calls: number;
   /** The input with this index waits for `gate` after completing `entered`. */
@@ -105,7 +107,24 @@ const fakeBackend = (world: World, lock: Lock) =>
       world.displays.map((item) => ({ ...item, bounds: { ...item.bounds } })),
     ),
     probe: Effect.sync(() => world.probe),
-    capture: (_display, width, height) => Effect.succeed({ data: "iVBORw0KGgo=", width, height }),
+    background: ({ label }) =>
+      Effect.sync(() => {
+        world.backgroundLabel = label;
+      }),
+    vision: Effect.succeed({ code: "54321", png: "test" }),
+    preview: () => Effect.void,
+    voice: Effect.void,
+    stopLive: Effect.sync(() => {
+      world.liveStopped = true;
+    }),
+    capture: (_display, width, height, previous, live) =>
+      Effect.succeed({
+        data: previous === "same" ? "" : "iVBORw0KGgo=",
+        ...(live ? { voiceState: "listening", transcript: "test" } : {}),
+        digest: "same",
+        width,
+        height,
+      }),
     input: (input) =>
       Effect.gen(function* () {
         const pause = world.pauseAt;
@@ -400,6 +419,57 @@ describe("ComputerUseExecutor", () => {
       r.world.probe = { ...idle, screenLocked: true };
       assert.equal(yield* codeOf(r.executor.screenshot(1, token, {})), "screen-locked");
     }).pipe(Effect.scoped),
+  );
+
+  it.effect("only reuses matching frames within one session, display and size", () =>
+    Effect.gen(function* () {
+      const r = yield* rig();
+      const token = yield* r.executor.start(1, owner("A"));
+      const shot = yield* r.executor.screenshot(1, token, {});
+      const options = { sinceCaptureId: shot.captureId };
+      const same = yield* r.executor.screenshot(1, token, options);
+      assert.equal(same.captureId, shot.captureId);
+      assert.equal(same.data, "");
+      assert.equal("digest" in same, false);
+      assert.ok((yield* r.executor.screenshot(1, token, { ...options, displayId: 2 })).data);
+      assert.ok((yield* r.executor.screenshot(1, token, { ...options, maxWidth: 768 })).data);
+      assert.ok((yield* r.executor.screenshot(1, token, { sinceCaptureId: "missing" })).data);
+      assert.ok((yield* r.executor.screenshot(1, token, {})).data);
+      yield* r.executor.stop(1, token);
+      const next = yield* r.executor.start(1, owner("B"));
+      assert.ok((yield* r.executor.screenshot(1, next, options)).data);
+    }),
+  );
+
+  it.effect("passes live speech even on an unchanged frame and ends live access on stop", () =>
+    Effect.gen(function* () {
+      const r = yield* rig();
+      const token = yield* r.executor.start(1, owner("A"));
+      const shot = yield* r.executor.screenshot(1, token, { live: true });
+      const same = yield* r.executor.screenshot(1, token, {
+        live: true,
+        sinceCaptureId: shot.captureId,
+      });
+      assert.equal(same.transcript, "test");
+      assert.equal(same.unchanged, true);
+      const action = { type: "background", bundle: "org.example.Fixture", label: "Go" } as const;
+      yield* r.executor.act(1, token, action);
+      assert.equal(
+        yield* codeOf(
+          r.executor.act(1, token, {
+            ...action,
+            bundle: "com.apple.SecurityAgent",
+            label: "Allow",
+          }),
+        ),
+        "system-dialog",
+      );
+      assert.equal(r.world.backgroundLabel, "Go");
+      assert.deepEqual(r.world.inputs, []);
+      yield* r.executor.stop(1, token);
+      assert.equal(r.world.liveStopped, true);
+      assert.equal(yield* codeOf(r.executor.act(1, token, action)), "no-session");
+    }),
   );
 
   it.effect("lands clicks where the screenshot shows them", () =>

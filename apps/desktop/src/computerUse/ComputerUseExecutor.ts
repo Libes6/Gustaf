@@ -62,6 +62,8 @@ const CONTROL_CHARACTER = /\p{Cc}/u;
 
 export interface ComputerUseScreenshotOptions {
   readonly displayId?: number;
+  readonly live?: boolean;
+  readonly sinceCaptureId?: string;
   readonly maxWidth?: number;
   readonly maxHeight?: number;
 }
@@ -125,7 +127,7 @@ interface Session {
   readonly connection: number;
   /** Holds the owner lock until closed. */
   readonly scope: Scope.Closeable;
-  readonly captures: ComputerUseCaptureGeometry[];
+  readonly captures: (ComputerUseCaptureGeometry & { digest?: string })[];
   /** Pressed and not yet released, in press order. */
   readonly held: Held[];
   pointer: { readonly x: number; readonly y: number };
@@ -308,6 +310,7 @@ const make = Effect.gen(function* () {
         { discard: true },
       ),
     );
+    yield* withBackend(backend.stopLive);
     yield* Scope.close(ended.session.scope, Exit.void);
     yield* host.sessionEnded;
     yield* announce;
@@ -384,9 +387,21 @@ const make = Effect.gen(function* () {
             Effect.andThen(() => (pending.cancelled ? Effect.fail(cancelled()) : Effect.void)),
             Effect.andThen(() =>
               host
-                .sessionStarted(owner, (reason) => {
-                  runFork(end(reason));
-                })
+                .sessionStarted(
+                  owner,
+                  (reason) => {
+                    runFork(end(reason));
+                  },
+                  () => {
+                    runFork(
+                      withBackend(
+                        Effect.suspend(() =>
+                          session?.token === token ? backend.voice : Effect.void,
+                        ),
+                      ).pipe(Effect.ignore),
+                    );
+                  },
+                )
                 .pipe(
                   Effect.mapError((failure) =>
                     error(
@@ -414,6 +429,15 @@ const make = Effect.gen(function* () {
           };
         }),
       );
+      yield* withBackend(
+        Effect.suspend(() =>
+          session?.token === token
+            ? backend.preview(() => {
+                if (session?.token === token) runFork(end("stopped-by-user"));
+              })
+            : Effect.void,
+        ),
+      ).pipe(Effect.ignore);
       lastEnd = undefined;
       yield* announce;
       return token;
@@ -514,8 +538,9 @@ const make = Effect.gen(function* () {
   ) {
     const planned = yield* sessionEpoch(connection, token);
     yield* preflight(false);
-    const { target, image } = yield* withBackend(
+    const { target, image, previous } = yield* withBackend(
       Effect.gen(function* () {
+        yield* checkEpoch(planned);
         const displays = yield* backend.displays.pipe(Effect.mapError(fromBackend));
         const target =
           options.displayId === undefined
@@ -525,14 +550,38 @@ const make = Effect.gen(function* () {
           return yield* error("invalid-action", "No such display. List the displays first.");
         }
         const { width, height } = captureSize(target, options.maxWidth, options.maxHeight);
+        const previous = session?.captures.find(
+          (item) =>
+            item.captureId === options.sinceCaptureId &&
+            item.displayId === target.id &&
+            item.width === width &&
+            item.height === height &&
+            captureIsCurrent(item, displays),
+        );
+        yield* checkEpoch(planned);
         const image = yield* backend
-          .capture(target.id, width, height)
+          .capture(target.id, width, height, previous?.digest, options.live)
           .pipe(Effect.mapError(fromBackend));
-        return { target, image };
+        return { target, image, previous };
       }),
     );
     const current = session;
     if (epoch !== planned || current === undefined) return yield* cancelled();
+    const voice = {
+      ...(image.voiceState === undefined ? {} : { voiceState: image.voiceState }),
+      ...(image.transcript === undefined ? {} : { transcript: image.transcript }),
+    };
+    if (image.data === "") {
+      if (
+        !previous?.digest ||
+        previous.digest !== image.digest ||
+        previous.width !== image.width ||
+        previous.height !== image.height
+      )
+        return yield* stale();
+      const { digest: _digest, ...geometry } = previous;
+      return { ...geometry, ...voice, unchanged: true, mimeType: "image/png", data: "" } as const;
+    }
     nextCapture += 1;
     const geometry: ComputerUseCaptureGeometry = {
       captureId: `c${nextCapture}`,
@@ -543,8 +592,8 @@ const make = Effect.gen(function* () {
       height: image.height,
     };
     if (current.captures.length === KEPT_CAPTURES) current.captures.shift();
-    current.captures.push(geometry);
-    return { ...geometry, mimeType: "image/png", data: image.data } as const;
+    current.captures.push(image.digest ? { ...geometry, digest: image.digest } : geometry);
+    return { ...geometry, ...voice, mimeType: "image/png", data: image.data } as const;
   });
 
   const act = Effect.fn("ComputerUseExecutor.act")(function* (
@@ -554,7 +603,19 @@ const make = Effect.gen(function* () {
   ) {
     yield* Effect.annotateCurrentSpan({ action: action.type });
     const planned = yield* sessionEpoch(connection, token);
-    yield* preflight(action.type === "type" || action.type === "key");
+    yield* preflight(
+      action.type === "type" || action.type === "key" || action.type === "background",
+    );
+    if (action.type === "background") {
+      if (SYSTEM_DIALOG_APPS.has(action.bundle)) {
+        return yield* error("system-dialog", "System dialogs require the person at the Mac.");
+      }
+      return yield* withBackend(
+        checkEpoch(planned).pipe(
+          Effect.andThen(backend.background(action).pipe(Effect.mapError(fromBackend))),
+        ),
+      );
+    }
     if (action.type === "activate") {
       const app = action.app.trim();
       if (
@@ -641,9 +702,23 @@ const make = Effect.gen(function* () {
         return displays(connection, request.sessionToken);
       case "context":
         return context(connection, request.sessionToken);
+      case "vision":
+        return sessionEpoch(connection, request.sessionToken).pipe(
+          Effect.flatMap((planned) =>
+            withBackend(
+              checkEpoch(planned).pipe(
+                Effect.andThen(backend.vision.pipe(Effect.mapError(fromBackend))),
+              ),
+            ),
+          ),
+        );
       case "screenshot":
         return screenshot(connection, request.sessionToken, {
           ...(request.displayId === undefined ? {} : { displayId: request.displayId }),
+          ...(request.live === undefined ? {} : { live: request.live }),
+          ...(request.sinceCaptureId === undefined
+            ? {}
+            : { sinceCaptureId: request.sinceCaptureId }),
           ...(request.maxWidth === undefined ? {} : { maxWidth: request.maxWidth }),
           ...(request.maxHeight === undefined ? {} : { maxHeight: request.maxHeight }),
         });
@@ -734,7 +809,7 @@ const make = Effect.gen(function* () {
 const identity = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect;
 const lineEncoder = new TextEncoder();
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
-const SESSION_OPS = new Set(["start", "displays", "context", "screenshot", "act"]);
+const SESSION_OPS = new Set(["start", "displays", "context", "vision", "screenshot", "act"]);
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 const decodeEnvelope = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.Number }));
 const decodeRequest = Schema.decodeUnknownOption(ComputerUseExecutorRequest);

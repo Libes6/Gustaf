@@ -3791,21 +3791,15 @@
   "0e8aac35ce4ea78c": "Control Mac",
   "0be6b2546df12f66": "Parar",
   "ec659e95017868f1": "Not available here. An agent can control a Mac only through the Gustaf desktop app on that Mac, in the environment that app runs.",
-  "a19c394bea398cb3": [
-    "This thread's agent will see the screen of the Mac that runs",
+  "24b056ceb009c883": [
+    "O agente desta conversa poderá ver a tela do Mac que executa",
     " ",
     {
       "i": 1,
       "k": "_gt_value_1",
       "v": "v"
     },
-    " and use its mouse and keyboard until control stops. Works with ",
-    {
-      "i": 2,
-      "k": "_gt_value_2",
-      "v": "v"
-    },
-    "."
+    " e usar o mouse e o teclado. O modelo precisa reconhecer uma imagem de teste via MCP."
   ],
   "6607d7ab4afcf2a8": "The first time, Gustaf asks the person at the Mac to confirm in a dialog there.",
   "ae82f09ad32e592d": "Allow this thread",
@@ -8394,22 +8388,15 @@
   "51a1d52c0e4eb89a": "Sessão",
   "a03398896a186cae": "No thread controls the Mac",
   "5c37930c01aedf86": "Connect an environment to see whether agents can control its Mac.",
-  "0ad8437be919fc64": [
-    "Lets an agent in a thread you allow see the screen of the Mac that runs",
+  "162b291f4de8b879": [
+    "Um agente autorizado por vez poderá ver a tela do Mac que executa",
     " ",
     {
       "i": 1,
       "k": "_gt_value_1",
       "v": "v"
     },
-    " and use its mouse and keyboard. It works with",
-    " ",
-    {
-      "i": 2,
-      "k": "_gt_value_2",
-      "v": "v"
-    },
-    ", and one thread at a time."
+    " e usar o mouse e o teclado. O modelo precisa reconhecer uma imagem de teste via MCP."
   ],
   "1f21747fc9f24ff3": "Switch Gustaf on in the list that opens on the Mac. This page notices on its own. If macOS asks for a permission again, or Gustaf already looks switched on, remove the Gustaf entries with −, then click Open settings again.",
   "90fca700a649603e": "Dispositivos do T3 Connect",

@@ -10,7 +10,6 @@ import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
-import { formatConjunctionList } from "../listFormat.ts";
 import {
   createAtomCommandScheduler,
   createEnvironmentRpcCommand,
@@ -140,14 +139,6 @@ export function computerUseMissingPermissions(
   if (!status.permissions.screenRecording) missing.push("screen-recording");
   if (!status.permissions.accessibility) missing.push("accessibility");
   return missing;
-}
-
-/** The providers whose runtime shows tool screenshots to the model, which control needs. */
-export function computerUseProviderList(
-  locale: string,
-  resolve: MFunctionType = mFallback,
-): string {
-  return formatConjunctionList(["Claude", "Codex", "OpenCode", "Pi"], locale, resolve);
 }
 
 /** The feature is on at the Mac: an executor exists and the person there has not turned it off. */

@@ -179,6 +179,7 @@ export function planInputs(
       return typeText(action.text);
     case "key":
       return pressKeys(action.keys, action.repeat ?? 1);
+    case "background":
     case "activate":
       return [];
   }

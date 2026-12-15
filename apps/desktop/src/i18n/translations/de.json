@@ -31,6 +31,7 @@
   "51ff9cbba00617ec": "Ein anderer Gustaf-Server (zum Beispiel `t3 serve` oder einer, der über SSH gestartet wurde) verwendet diesen Datenordner (PID {pid}, Port {port}). Wenn eine Gustaf-App auf einem anderen Rechner ihn über SSH gestartet hat, startet diese App ihn neu: Entferne oder trenne dort diese SSH-Umgebung oder beende diese App. Stoppe dann den Server und öffne Gustaf erneut. Du kannst auch ein separates T3CODE_HOME setzen und mit dem laufenden Server koppeln.",
   "183b2e4ffadc0267": "Agent controls Mac",
   "d19cf87f56a4bcc5": "Controlled by: {owner}",
+  "b60238aa18862754": "Sprachbefehle für diesen Chat ein- oder ausschalten",
   "bd9eb621bdaa63b2": "Stop control ({shortcut})",
   "6db8628305fc8161": "Allow agents to control this Mac?",
   "e9edfb47f5b2e098": "The agent in the thread you allow will see this Mac's screen and use its mouse and keyboard. You are asked once; later threads are allowed from the app. While an agent is in control, the menu bar says so. To stop: Stop in the thread, Stop control in the menu bar, or {shortcut}.",

@@ -29,8 +29,13 @@ When Gustaf already has both permissions, step 3 never appears.
 **Settings › Control Mac** shows the same state in one place: the switch for the feature, whether
 each macOS permission is granted, and which thread controls the Mac now, with a **Stop** button.
 
-Control works with Claude, Codex, OpenCode and Pi. Other providers do not show screenshots to
-their model, so the tools refuse there.
+Any agent that can call Gustaf’s MCP tools and see images in tool results can try control.
+At the start of a session the agent reads five digits from a generated image before receiving
+screen contents or sending input. You never need to supply the digits.
+
+A floating preview on the Mac shows the active app window and marks clicks. It follows a
+background action for four seconds. Drag the header to move it, resize at the edges, or use
+the chevron to collapse it. The red stop button ends control. Preview frames stay on the Mac.
 
 macOS ties these permissions to the Gustaf app. If macOS asks again after an update, or the panel
 still asks for a permission that looks granted, remove the Gustaf entries from the list with **−**
@@ -53,6 +58,25 @@ button stays pressed:
 Control also ends when Gustaf quits or a permission is turned off. It never resumes by itself: to
 continue, allow the thread again. **Turn off on the Mac** in the same panel switches the feature
 off until someone at the Mac turns it back on.
+
+## Live screen and voice
+
+Ask the agent to use Live screen checks while you work. The Mac keeps the latest frame locally.
+The agent sees a frame only when it asks for one. Compact checks limit the longest edge to 768
+pixels and can skip an unchanged image.
+
+1. In the Mac menu bar, open **Agent controls Mac** and choose **Start or stop sharing speech
+   with this thread**. Confirm your identity on the Mac and grant microphone and speech access.
+2. Speak in the desktop app's language. The Mac needs on-device speech recognition for that
+   language. Live checks can share a partial transcript with your provider while you speak.
+   Audio stays on the Mac. The agent must still be making Live checks to receive your words.
+3. Choose the same menu item to turn off the microphone. Regular screenshots, 30 seconds without
+   a Live check, locking the screen, or ending control stop Live. If recognition ends, start
+   sharing again from the menu.
+
+You can also ask the agent to press a named button or replace a text field in a running
+background app. The app must expose one matching accessible control. Gustaf does not move
+the pointer or switch apps to complete a failed background command.
 
 ## What the agent cannot do
 

@@ -31,6 +31,7 @@
   "51ff9cbba00617ec": "En annan Gustaf-server (till exempel `t3 serve` eller en som startats över SSH) använder den här datamappen (PID {pid}, port {port}). Om en Gustaf-app på en annan dator startade den över SSH startar den appen om den: ta bort eller koppla från SSH-miljön där, eller avsluta appen. Stoppa sedan servern och öppna Gustaf igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs.",
   "183b2e4ffadc0267": "Agent controls Mac",
   "d19cf87f56a4bcc5": "Controlled by: {owner}",
+  "b60238aa18862754": "Slå på eller av röstkommandon för den här chatten",
   "bd9eb621bdaa63b2": "Stop control ({shortcut})",
   "6db8628305fc8161": "Allow agents to control this Mac?",
   "e9edfb47f5b2e098": "The agent in the thread you allow will see this Mac's screen and use its mouse and keyboard. You are asked once; later threads are allowed from the app. While an agent is in control, the menu bar says so. To stop: Stop in the thread, Stop control in the menu bar, or {shortcut}.",

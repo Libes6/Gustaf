@@ -70,7 +70,7 @@ const geometry = {
 };
 const imagesUnseen = new ComputerUseError({
   code: "provider-unsupported",
-  message: "Computer use is not supported for this provider (cursor).",
+  message: "The model must see the verification image.",
 });
 
 const makeLayer = (actions: Array<ComputerUseAction>) =>
@@ -80,10 +80,16 @@ const makeLayer = (actions: Array<ComputerUseAction>) =>
     Layer.provideMerge(
       Layer.mock(ComputerUseService.ComputerUseService)({
         available: true,
-        screenshot: (caller) =>
+        verifyVision: (caller, code) =>
+          Effect.succeed(
+            caller.providerInstanceId === cursor && !code ? "iVBORw0KGgo=" : undefined,
+          ),
+        screenshot: (caller, input) =>
           caller.providerInstanceId === cursor
             ? Effect.fail(imagesUnseen)
             : Effect.succeed({
+                ...(input.live ? { voiceState: "listening", transcript: "открой заметки" } : {}),
+                unchanged: input.sinceCaptureId === "c7" && input.compact === true,
                 geometry,
                 png: "iVBORw0KGgo=",
                 displays: [
@@ -137,6 +143,11 @@ it.effect("returns the screen as image content and turns tool calls into actions
       screenshot: { mimeType: "image/png", width: 1280, height: 720 },
     });
 
+    const same = yield* call("computer_screenshot", { compact: true, sinceCaptureId: "c7" });
+    expect(same.content.map((entry) => entry.type)).toEqual(["text"]);
+    expect(same.structuredContent).toMatchObject({ unchanged: true, captureId: "c7" });
+    expect(same.structuredContent).not.toHaveProperty("screenshot");
+
     yield* call("computer_mouse", { action: "double_click", captureId: "c7", x: 5, y: 6 });
     yield* call("computer_mouse", { action: "right_click", captureId: "c7", x: 5, y: 6 });
     yield* call("computer_mouse", {
@@ -150,6 +161,23 @@ it.effect("returns the screen as image content and turns tool calls into actions
     yield* call("computer_scroll", { captureId: "c7", x: 5, y: 6, direction: "down" });
     yield* call("computer_keyboard", { text: "Привет, world" });
     yield* call("computer_keyboard", { keys: ["command", "s"] });
+    const live = yield* call("computer_screenshot", {
+      live: true,
+      compact: true,
+      sinceCaptureId: "c7",
+    });
+    expect(live.structuredContent).toMatchObject({
+      voiceState: "listening",
+      transcript: "открой заметки",
+      unchanged: true,
+    });
+    expect(live.content.map((entry) => entry.type)).toEqual(["text"]);
+    yield* call("computer_background", {
+      bundle: "org.example.Test",
+      label: "Search",
+      text: "Gustaf",
+    });
+    yield* call("computer_background", { bundle: "org.example.Test", label: "Go" });
     expect(actions).toEqual([
       { type: "click", at: { captureId: "c7", x: 5, y: 6 }, count: 2 },
       { type: "click", at: { captureId: "c7", x: 5, y: 6 }, button: "right" },
@@ -161,6 +189,8 @@ it.effect("returns the screen as image content and turns tool calls into actions
       { type: "scroll", at: { captureId: "c7", x: 5, y: 6 }, deltaX: 0, deltaY: -5 },
       { type: "type", text: "Привет, world" },
       { type: "key", keys: ["command", "s"] },
+      { type: "background", bundle: "org.example.Test", label: "Search", text: "Gustaf" },
+      { type: "background", bundle: "org.example.Test", label: "Go" },
     ]);
 
     const both = yield* call("computer_keyboard", { text: "a", keys: ["return"] });
@@ -174,19 +204,27 @@ it.effect("returns the screen as image content and turns tool calls into actions
       _tag: "InvalidParams",
       message: expect.stringContaining("greater than or equal to 0"),
     });
-    expect(actions).toHaveLength(6);
+    expect(actions).toHaveLength(8);
 
     // The service's reason reaches the agent, so it can tell the user what to do.
     const locked = yield* call("computer_open_app", { app: "Locked" });
     expect(locked.isError).toBe(true);
     expect(JSON.stringify(locked.content)).toContain("screen is locked");
-    const blind = yield* call(
+    const challenge = yield* call(
       "computer_screenshot",
       {},
       invocation({ providerInstanceId: cursor }),
     );
+    expect(challenge.content.map((entry) => entry.type)).toEqual(["text", "image"]);
+    expect(challenge.structuredContent).toHaveProperty("verification");
+    expect(challenge.structuredContent).not.toHaveProperty("captureId");
+    const blind = yield* call(
+      "computer_screenshot",
+      { visionCode: "12345" },
+      invocation({ providerInstanceId: cursor }),
+    );
     expect(blind.isError).toBe(true);
-    expect(JSON.stringify(blind.content)).toContain("not supported for this provider");
+    expect(JSON.stringify(blind.content)).toContain("must see the verification image");
   }).pipe(Effect.scoped, Effect.provide(makeLayer(actions)));
 });
 

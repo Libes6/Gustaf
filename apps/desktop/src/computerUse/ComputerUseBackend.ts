@@ -3,11 +3,13 @@
  * A separate process because ScreenCaptureKit is Swift-first, and killing it is a hard stop.
  * Requests and replies are never logged: they carry screen pixels and typed text.
  */
-import type {
-  ComputerUseDisplay,
-  ComputerUseFrontApp,
-  ComputerUsePermission,
-  ComputerUsePermissions,
+import {
+  ComputerUseVoice,
+  type ComputerUseBackground,
+  type ComputerUseDisplay,
+  type ComputerUseFrontApp,
+  type ComputerUsePermission,
+  type ComputerUsePermissions,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import type * as Cause from "effect/Cause";
@@ -25,6 +27,7 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
+import { getDesktopLocale } from "../i18n/messages.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import type { ComputerUseInput } from "./ComputerUsePlan.ts";
 
@@ -63,8 +66,9 @@ export interface ComputerUseProbe {
   readonly secureInput: boolean;
 }
 
-export interface ComputerUseRawImage {
-  /** Base64 PNG. */
+export interface ComputerUseRawImage extends ComputerUseVoice {
+  readonly digest?: string;
+  /** Base64 PNG, empty when the supplied digest matches. */
   readonly data: string;
   readonly width: number;
   readonly height: number;
@@ -85,8 +89,17 @@ export class ComputerUseBackend extends Context.Service<
       display: number,
       width: number,
       height: number,
+      previous?: string,
+      live?: boolean,
     ) => Effect.Effect<ComputerUseRawImage, ComputerUseBackendError>;
     readonly input: (input: ComputerUseInput) => Effect.Effect<void, ComputerUseBackendError>;
+    readonly background: (
+      target: ComputerUseBackground,
+    ) => Effect.Effect<void, ComputerUseBackendError>;
+    readonly vision: Effect.Effect<unknown, ComputerUseBackendError>;
+    readonly preview: (stop: () => void) => Effect.Effect<void, ComputerUseBackendError>;
+    readonly voice: Effect.Effect<void, ComputerUseBackendError>;
+    readonly stopLive: Effect.Effect<void>;
     readonly activate: (app: string) => Effect.Effect<void, ComputerUseBackendError>;
     /** Holds the per-user owner lock, labelled with `owner`, until the scope closes. */
     readonly claim: (
@@ -130,6 +143,8 @@ const HelperContext = Schema.Struct({
   windowTitle: Schema.optional(Schema.String),
 });
 const HelperImage = Schema.Struct({
+  ...ComputerUseVoice.fields,
+  digest: Schema.optionalKey(Schema.String),
   data: Schema.String,
   width: Schema.Int.check(Schema.isGreaterThan(0)),
   height: Schema.Int.check(Schema.isGreaterThan(0)),
@@ -185,10 +200,12 @@ const make = Effect.gen(function* () {
   const lockPath = path.join(environment.appDataDirectory, "Gustaf", "computer-use.lock");
 
   let helper: HelperProcess | undefined;
+  let stopPreview: (() => void) | undefined;
 
   const drop = Effect.suspend(() => {
     const current = helper;
     helper = undefined;
+    stopPreview = undefined;
     return current === undefined ? Effect.void : Scope.close(current.scope, Exit.void);
   });
 
@@ -218,6 +235,8 @@ const make = Effect.gen(function* () {
         Option.match(decodeReply(line), {
           onNone: () => Effect.void,
           onSome: (reply) => {
+            if (reply.id === 0 && reply.error === "stop-control")
+              return Effect.sync(() => stopPreview?.());
             const waiting = pending.get(reply.id);
             pending.delete(reply.id);
             if (waiting === undefined) return Effect.void;
@@ -343,14 +362,35 @@ const make = Effect.gen(function* () {
       })),
       Effect.withSpan("ComputerUseBackend.probe"),
     ),
-    capture: Effect.fn("ComputerUseBackend.capture")(function* (display, width, height) {
-      const image = yield* call({ op: "capture", display, width, height }, SLOW);
+    capture: Effect.fn("ComputerUseBackend.capture")(function* (
+      display,
+      width,
+      height,
+      previous?: string,
+      live?: boolean,
+    ) {
+      const image = yield* call({ op: "capture", display, width, height, previous, live }, SLOW);
       return yield* decodeResult(HelperImage, "capture-failed")(image);
     }),
     // Untraced: a drag or typed text posts dozens of events inside one action's span.
     input: Effect.fnUntraced(function* (input) {
       yield* call({ op: "input", ...input }, QUICK);
     }),
+    background: Effect.fn("ComputerUseBackend.background")(function* (target) {
+      yield* call(
+        { op: "background", bundle: target.bundle, label: target.label, text: target.text },
+        SLOW,
+      );
+    }),
+    vision: call({ op: "vision" }, QUICK),
+    preview: Effect.fn("ComputerUseBackend.preview")(function* (stop) {
+      stopPreview = stop;
+      yield* call({ op: "preview", locale: getDesktopLocale() }, QUICK);
+    }),
+    voice: Effect.suspend(() => call({ op: "voice", locale: getDesktopLocale() }, QUICK)).pipe(
+      Effect.asVoid,
+    ),
+    stopLive: drop,
     activate: Effect.fn("ComputerUseBackend.activate")(function* (app) {
       yield* call({ op: "activate", app }, SLOW);
     }),

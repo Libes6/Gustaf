@@ -9,7 +9,6 @@ import {
   ComputerUseExecutorRequest,
   ComputerUseExecutorScreenshot,
   ComputerUseStatus,
-  computerUseSupportsDriver,
 } from "./computerUse.ts";
 import wire from "./computerUse.wire.json" with { type: "json" };
 
@@ -45,10 +44,5 @@ describe("computer-use availability", () => {
       availability: "unsupported",
       emergencyShortcut: "",
     });
-  });
-
-  it("only allows drivers whose runtime shows tool images to the model", () => {
-    expect(["claudeAgent", "codex", "opencode", "pi"].every(computerUseSupportsDriver)).toBe(true);
-    expect(computerUseSupportsDriver("cursor")).toBe(false);
   });
 });

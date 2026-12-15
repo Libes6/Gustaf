@@ -24,6 +24,7 @@ if (hostPlatform !== "darwin") {
   if (targets === undefined) throw new Error(`Unsupported macOS architecture: ${values.arch}`);
   const root = NodeURL.fileURLToPath(new URL("../../../native/computer-use/", import.meta.url));
   const source = NodePath.resolve(root, "ComputerUse.swift");
+  const info = NodePath.resolve(root, "Info.plist");
   const output =
     values.output ?? NodePath.resolve(root, "build", values.arch, "gustaf-computer-use");
   let current = false;
@@ -32,6 +33,7 @@ if (hostPlatform !== "darwin") {
       NodeFS.statSync(output).mtimeMs >=
       Math.max(
         NodeFS.statSync(source).mtimeMs,
+        NodeFS.statSync(info).mtimeMs,
         NodeFS.statSync(NodeURL.fileURLToPath(import.meta.url)).mtimeMs,
       );
   } catch {}
@@ -52,6 +54,14 @@ if (hostPlatform !== "darwin") {
             "-target",
             `${target}-apple-macos12.0`,
             source,
+            "-Xlinker",
+            "-sectcreate",
+            "-Xlinker",
+            "__TEXT",
+            "-Xlinker",
+            "__info_plist",
+            "-Xlinker",
+            info,
             "-o",
             slices[index],
           ],
