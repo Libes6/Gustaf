@@ -2006,15 +2006,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     });
   };
   const hasProjectFolders = projectFolders !== null && projectFolders.length > 0;
+  const groupedRows = new Map<SidebarSection, readonly EnvironmentThreadShell[]>();
   const sidebarListItemsFresh = ((): readonly SidebarListItem[] => {
     const rowsOf = (
       list: readonly EnvironmentThreadShell[],
       section: SidebarSection,
-    ): SidebarListItem[] =>
-      clusterThreadsByGroup(list, threadGroupsEnabled).map((thread) => {
+    ): SidebarListItem[] => {
+      const arranged = clusterThreadsByGroup(list, threadGroupsEnabled);
+      groupedRows.set(section, arranged);
+      return arranged.map((thread) => {
         const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
         return { kind: "thread", key, section };
       });
+    };
     // Boring mode keeps a pinned open project or one the user filtered to, so it can start a thread.
     if (
       !hasProjectFolders &&
@@ -3741,26 +3745,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           }),
                         );
                       };
+                      const rowIndices = new Map<SidebarSection, number>();
                       for (const item of sidebarListItems) {
                         if (item.kind === "thread") {
                           // Folders draw active rows in their own place below.
                           if (projectFolders !== null && item.section === "active") continue;
-                          const sectionList =
-                            item.section === "pinned"
-                              ? pinnedThreads
-                              : item.section === "working"
-                                ? visibleWorkingThreads
-                                : item.section === "snoozed"
-                                  ? visibleSnoozedThreads
-                                  : item.section === "settled"
-                                    ? renderedSettledThreads
-                                    : activeThreads;
-                          const arranged = clusterThreadsByGroup(sectionList, threadGroupsEnabled);
-                          const index = arranged.findIndex(
-                            (thread) =>
-                              scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)) ===
-                              item.key,
-                          );
+                          const arranged = groupedRows.get(item.section)!;
+                          const index = rowIndices.get(item.section) ?? 0;
+                          rowIndices.set(item.section, index + 1);
                           const thread = threadByKey.get(item.key)!;
                           pushGroupedRow(thread, item.section, arranged, index);
                           continue;
