@@ -2,7 +2,6 @@
 
 import type { ServerProviderSkill } from "@t3tools/contracts";
 import * as ByteSize from "effect/ByteSize";
-import { compareEntryNames, resolveEntryType } from "@t3tools/shared/directoryEntries";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -193,11 +192,11 @@ const discoverSkillsInRoot = Effect.fn("discoverCursorSkillsInRoot")(function* (
     if (!insideRoot) {
       return;
     }
-    const entries = yield* orUndefined(fileSystem.readDirectoryEntries(directory), input.budget);
+    const entries = yield* orUndefined(fileSystem.readDirectory(directory), input.budget);
     if (!entries) {
       return;
     }
-    for (const { name: entry, type } of entries.toSorted(compareEntryNames)) {
+    for (const entry of [...entries].sort()) {
       // Installed dependencies can exhaust the shared budget and hide unrelated skills.
       if (entry === "node_modules") continue;
       // Files spend no directory budget, so a separate cap keeps a huge file tree bounded.
@@ -206,12 +205,11 @@ const discoverSkillsInRoot = Effect.fn("discoverCursorSkillsInRoot")(function* (
         return;
       }
       input.budget.remainingStats -= 1;
-      if (type === "File") continue;
       const child = path.join(directory, entry);
-      const childType = yield* orUndefined(resolveEntryType(fileSystem, child, type), input.budget);
+      const info = yield* orUndefined(fileSystem.stat(child), input.budget);
       // Only directories can hold skills, so only they spend the budget: a skill
       // shipping many ordinary files must not hide its siblings.
-      if (childType !== "Directory") continue;
+      if (info?.type !== "Directory") continue;
       if (depth >= MAX_SKILL_DEPTH) continue;
       if (input.budget.remainingEntries === 0) {
         input.budget.exhausted = true;
