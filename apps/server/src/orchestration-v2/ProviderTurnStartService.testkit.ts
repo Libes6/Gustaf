@@ -40,6 +40,9 @@ export const layer = Layer.mergeAll(
   Layer.mock(ProjectService.ProjectService)({
     getById: () => Effect.succeedNone,
   }),
+  Layer.mock(ProjectStore.ProjectStoreV2)({
+    get: () => Effect.succeedNone,
+  }),
 );
 
 // Keep repository detection, branch selection and worktree creation on the real Git path.

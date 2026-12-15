@@ -11,6 +11,7 @@ import {
   type WorkspaceScanFoldersResult,
 } from "@t3tools/contracts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
+import { directoryCandidateNames } from "@t3tools/shared/directoryEntries";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import { T3_PROJECT_FILE_NAME } from "@t3tools/contracts";
@@ -82,6 +83,11 @@ const FOLDER_NAME_MAX = 128;
 const boundedName = (name: string) => name.slice(0, FOLDER_NAME_MAX).trim();
 const CODE_WORKSPACE_EXTENSION = ".code-workspace";
 
+const folderNames = (entries: ReadonlyArray<FileSystem.DirectoryEntry>) =>
+  directoryCandidateNames(entries)
+    .filter((name) => !name.startsWith(".") && name !== "node_modules")
+    .toSorted();
+
 const decodeCodeWorkspace = Schema.decodeUnknownEffect(
   fromLenientJson(
     Schema.Struct({
@@ -128,24 +134,33 @@ const folderProbes = Effect.gen(function* () {
   });
 
   // A linked worktree and a submodule keep `.git` as a file; both follow another repository.
-  const ownsHistory = (folder: string) =>
+  const gitEntryType = (folder: string) =>
     fileSystem.stat(path.join(folder, ".git")).pipe(
-      Effect.map((info) => info.type === "Directory"),
-      Effect.orElseSucceed(() => false),
+      Effect.map((info) => info.type),
+      Effect.orElseSucceed(() => undefined),
     );
+  const ownsHistory = (folder: string) =>
+    gitEntryType(folder).pipe(Effect.map((type) => type === "Directory"));
+
+  // Node may lstat an entry of unknown type. If it vanished, retry by name so siblings survive.
+  const readEntries = (folder: string) =>
+    fileSystem
+      .readDirectoryEntries(folder)
+      .pipe(
+        Effect.catchReason("PlatformError", "NotFound", () =>
+          fileSystem
+            .readDirectory(folder)
+            .pipe(Effect.map((names) => names.map((name) => ({ name, type: "Unknown" as const })))),
+        ),
+      );
 
   const childFolders = (folder: string) =>
-    fileSystem.readDirectory(folder).pipe(
-      Effect.orElseSucceed((): ReadonlyArray<string> => []),
-      Effect.map((names) =>
-        names
-          .filter((name) => !name.startsWith(".") && name !== "node_modules")
-          .toSorted()
-          .map((name) => path.join(folder, name)),
-      ),
+    readEntries(folder).pipe(
+      Effect.map((entries) => folderNames(entries).map((name) => path.join(folder, name))),
+      Effect.orElseSucceed(() => []),
     );
 
-  return { exists, realPath, classify, ownsHistory, childFolders };
+  return { exists, realPath, classify, gitEntryType, ownsHistory, readEntries, childFolders };
 });
 
 const readCodeWorkspaceFolders = Effect.fn("WorkspaceFolders.readCodeWorkspaceFolders")(function* (
@@ -184,17 +199,17 @@ const scanFolders = Effect.fn("WorkspaceFolders.scan")(function* (
 > {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const { exists, realPath, classify, ownsHistory, childFolders } = yield* folderProbes;
+  const { exists, realPath, classify, gitEntryType, ownsHistory, readEntries, childFolders } =
+    yield* folderProbes;
   const root = path.resolve(
     expandHomePath(input.workspaceRoot.trim(), yield* HostProcess.HomeDirectory),
   );
-  const names = (yield* fileSystem
-    .readDirectory(root)
-    .pipe(
-      Effect.mapError(
-        () => new WorkspaceFoldersError({ operation: "scan", detail: `Could not read ${root}.` }),
-      ),
-    )).toSorted();
+  const entries = yield* readEntries(root).pipe(
+    Effect.mapError(
+      () => new WorkspaceFoldersError({ operation: "scan", detail: `Could not read ${root}.` }),
+    ),
+  );
+  const names = entries.map(({ name }) => name).toSorted();
   const codeWorkspaceFile = names.find((name) => name.endsWith(CODE_WORKSPACE_EXTENSION)) ?? null;
   const listed =
     codeWorkspaceFile === null ? null : yield* readCodeWorkspaceFolders(root, codeWorkspaceFile);
@@ -208,12 +223,13 @@ const scanFolders = Effect.fn("WorkspaceFolders.scan")(function* (
   // history are offered. Each child is looked into once: wrappers keep repositories under
   // folders such as `src` or `packages`, and a repository can hold clones of others.
   const children = yield* Effect.forEach(
-    names.filter((name) => !name.startsWith(".") && name !== "node_modules"),
+    folderNames(entries),
     (name) => {
       const folderPath = path.join(root, name);
       return Effect.gen(function* () {
-        const repository = yield* ownsHistory(folderPath);
-        if (!repository && (yield* exists(path.join(folderPath, ".git")))) return [];
+        const gitType = yield* gitEntryType(folderPath);
+        const repository = gitType === "Directory";
+        if (!repository && gitType !== undefined) return [];
         // A repository reached by a link is somewhere else, maybe above this folder.
         const linked = repository && (yield* realPath(folderPath)) !== path.join(realRoot, name);
         let nested = linked

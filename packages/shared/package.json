@@ -31,6 +31,10 @@
       "types": "./src/delimitedPreview.ts",
       "import": "./src/delimitedPreview.ts"
     },
+    "./directoryEntries": {
+      "types": "./src/directoryEntries.ts",
+      "import": "./src/directoryEntries.ts"
+    },
     "./socketFrameParts": {
       "types": "./src/socketFrameParts.ts",
       "import": "./src/socketFrameParts.ts"
