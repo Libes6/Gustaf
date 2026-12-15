@@ -62,8 +62,9 @@ it.effect("authenticates each release page until the requested channel is found"
       assert.equal(request.headers.accept, "application/vnd.github+json");
       assert.equal(request.headers.authorization, "Bearer gh-token");
       const page = url.searchParams.get("page") ?? "";
-      pages.push(page);
-      const tag_name = page === "1" ? "v1.2.4-preview.20260101.1" : "v1.2.3";
+      const perPage = url.searchParams.get("per_page") ?? "";
+      pages.push(`${page}:${perPage}`);
+      const tag_name = perPage === "100" && page === "2" ? "v1.2.3" : "v1.2.4-preview.20260101.1";
       return Effect.succeed(HttpClientResponse.fromWeb(request, Response.json([{ tag_name }])));
     });
     const version = yield* resolveNewestVersion("stable").pipe(
@@ -71,7 +72,7 @@ it.effect("authenticates each release page until the requested channel is found"
       Effect.provideService(HttpClient.HttpClient, httpClient),
     );
     assert.equal(version, "1.2.3");
-    assert.deepStrictEqual(pages, ["1", "2"]);
+    assert.deepStrictEqual(pages, ["1:20", "1:100", "2:100"]);
   }),
 );
 

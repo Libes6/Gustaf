@@ -5,7 +5,10 @@ import * as Dialog from "../../components/ui/Dialog";
 import { TextInputWrapper } from "expo-paste-input";
 import { AppTextInput as TextInput } from "../../components/ui/AppText";
 import { useNativePaste } from "../../lib/useNativePaste";
-import { convertPastedImagesToAttachments } from "../../lib/composerImages";
+import {
+  convertPastedImagesToAttachments,
+  type ComposerMediaSource,
+} from "../../lib/composerImages";
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS, type UserInputQuestion } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { View, type TextInputInstance } from "react-native";
@@ -140,12 +143,13 @@ export function QuestionAttachments(props: {
     props.question.id,
   );
   const attachments = drafts[key]?.attachments ?? [];
-  const pick = async (kind: "media" | "files") => {
+  const pick = async (kind: "media" | "files", source?: ComposerMediaSource) => {
     const scope = pickerScope.current;
     const picked = await settlePromise(async () => {
       const result = await pickQuestionAttachments({
         key,
         kind,
+        source,
         maxUploadBytes: capabilities?.fileAttachments?.maxUploadBytes,
         isActive: () => scope.active,
         append: (attachments) => append(key, attachments),
@@ -164,7 +168,8 @@ export function QuestionAttachments(props: {
         <ComposerAttachmentButton
           disabled={props.disabled}
           supportsFiles
-          onPickMedia={() => pick("media")}
+          supportsVideo={capabilities?.fileAttachments !== undefined}
+          onPickMedia={(source) => pick("media", source)}
           onPickFiles={() => pick("files")}
         />
       ) : null}

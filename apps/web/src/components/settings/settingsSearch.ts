@@ -564,6 +564,19 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("beta folders project tree classic sidebar")],
   },
   {
+    id: "thread-groups",
+    title: msg("Thread groups"),
+    to: "/settings/labs",
+    searchTerms: [msg("beta group threads icon color")],
+  },
+  {
+    id: "thread-group-tint",
+    title: msg("Group color background"),
+    to: "/settings/labs",
+    targetId: "thread-groups",
+    searchTerms: [msg("beta thread group tint colour background highlight sidebar")],
+  },
+  {
     id: "boring-sidebar-multiline",
     title: msg("Two-line folder rows"),
     to: "/settings/labs",
@@ -1180,6 +1193,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
     providerSettingsOnly: true,
     textGeneratorsOnly: true,
+  },
+  {
+    id: "provider-auto-update",
+    title: msg("Automatically update provider CLIs"),
+    to: "/settings/providers",
+    providerSettingsOnly: true,
   },
   {
     id: "provider-health-check-interval",

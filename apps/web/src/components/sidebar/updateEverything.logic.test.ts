@@ -385,7 +385,7 @@ describe("runUpdateEverything", () => {
   it("still updates remote machines when the local download fails", async () => {
     const calls: string[] = [];
     const result = await runUpdateEverything({
-      downloadLocal: async () => false,
+      prepareLocal: async () => null,
       updateProviders: async () => {
         calls.push("providers");
       },
@@ -395,7 +395,7 @@ describe("runUpdateEverything", () => {
     });
 
     expect(calls).toEqual(["providers", "servers"]);
-    expect(result.localReady).toBe(false);
+    expect(result.localVersion).toBe(null);
   });
 
   it("stages servers while providers install and updates each once its own stage settles", async () => {
@@ -405,6 +405,7 @@ describe("runUpdateEverything", () => {
     let failSlowStage = () => {};
     const providers = new Promise<void>((resolve) => (finishProviders = resolve));
     const run = runUpdateEverything({
+      prepareLocal: async () => null,
       updateProviders: () => {
         calls.push("providers");
         return providers.then(() => {

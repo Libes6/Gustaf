@@ -1,7 +1,11 @@
 import { msg, T, useGT, useMessages, Var } from "gt-react-native";
 import { useNavigation } from "@react-navigation/native";
 import { SettingsRow } from "./components/SettingsRow";
-import { AuthSettingsWriteScope } from "@t3tools/contracts";
+import {
+  AuthProvidersManageScope,
+  AuthSettingsWriteScope,
+  type AuthEnvironmentScope,
+} from "@t3tools/contracts";
 import { readEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -221,6 +225,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
   const { selectedTargets, projectGroups, selectedProjectKey } = useSettingsEnvironmentFilter();
   const selectedProject = projectGroups.find((group) => group.key === selectedProjectKey);
   const writableEnvironments = useEnvironmentsWithScope(selectedTargets, AuthSettingsWriteScope);
+  const providerManagers = useEnvironmentsWithScope(selectedTargets, AuthProvidersManageScope);
   const projectSelected = selectedProjectKey !== null;
   const targets = resolveMobileSettingsTargets(
     selectedTargets,
@@ -229,7 +234,11 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
   const [pendingWrites, setPendingWrites] = useState(0);
   const writeInFlight = useRef(false);
   // Closing views can save after controls disable; queue those patches behind the pending write.
-  const queuedPatch = useRef<{ key: string; patch: ServerSettingsPatch } | null>(null);
+  const queuedPatch = useRef<{
+    key: string;
+    patch: ServerSettingsPatch;
+    scope: AuthEnvironmentScope;
+  } | null>(null);
   const targetsKey = targets
     .map((target) => `${target.environment.environmentId}:${target.projectId}`)
     .join(",");
@@ -239,6 +248,9 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
   const canWriteSettings =
     targets.length > 0 &&
     targets.every((target) => writableEnvironments.has(target.environment.environmentId));
+  const canManageProviders =
+    targets.length > 0 &&
+    targets.every((target) => providerManagers.has(target.environment.environmentId));
   const displayTargets = pendingWrites > 0 && pendingTargets !== null ? pendingTargets : targets;
   const hasConnectedSelection = targets.length > 0;
   const reference = displayTargets[0] ?? null;
@@ -249,20 +261,25 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
     reference === null ||
     displayTargets.some((entry) => entry.settings[key] !== reference.settings[key]);
   const writeSettings = useSettingsWriter();
-  const write = (patch: ServerSettingsPatch) => {
+  const write = (
+    patch: ServerSettingsPatch,
+    scope: AuthEnvironmentScope = AuthSettingsWriteScope,
+  ) => {
     if (writeInFlight.current) {
       const queued = queuedPatch.current;
       queuedPatch.current = {
         key: targetsKey,
-        patch: queued?.key === targetsKey ? { ...queued.patch, ...patch } : patch,
+        patch:
+          queued?.key === targetsKey && queued.scope === scope
+            ? { ...queued.patch, ...patch }
+            : patch,
+        scope,
       };
       return;
     }
     if (
       !hasConnectedSelection ||
-      !targets.every((target) =>
-        readEnvironmentScope(target.environment.environmentId, AuthSettingsWriteScope),
-      )
+      !targets.every((target) => readEnvironmentScope(target.environment.environmentId, scope))
     )
       return;
     const writes = planServerSettingsWrites(targets, projectSelected, patch);
@@ -278,7 +295,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
       queuedPatch.current = null;
       // These targets may not show this write yet, so send it again with the
       // queued patch; project overrides are replaced whole.
-      if (queued?.key === targetsKey) write({ ...patch, ...queued.patch });
+      if (queued?.key === targetsKey) write({ ...patch, ...queued.patch }, queued.scope);
     });
   };
   const clearProjectOverrides = () => {
@@ -588,6 +605,28 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                   </SettingsSection>
                 ) : null}
                 <SettingsSection title={gt("Updates")}>
+                  <SettingsSwitchRow
+                    icon="arrow.clockwise"
+                    label={gt("Automatically update provider CLIs")}
+                    subtitle={managedSubtitle(
+                      "autoUpdateProviders",
+                      projectSelected
+                        ? gt("Environment-wide setting. Select All projects to change it.")
+                        : gt(
+                            "Install newer provider CLIs when no agent is working. Needs provider update checks; pinned or manually installed CLIs are left alone.",
+                          ),
+                    )}
+                    value={uniform("autoUpdateProviders")}
+                    disabled={
+                      disabledFor("autoUpdateProviders") ||
+                      !canManageProviders ||
+                      pendingWrites > 0 ||
+                      !hasConnectedSelection
+                    }
+                    onValueChange={(value) =>
+                      write({ autoUpdateProviders: value }, AuthProvidersManageScope)
+                    }
+                  />
                   <SettingsSwitchRow
                     icon="arrow.clockwise"
                     label={gt("Check provider updates")}

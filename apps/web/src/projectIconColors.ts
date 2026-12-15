@@ -1,4 +1,4 @@
-import type { ProjectIconColor } from "@t3tools/contracts";
+import type { ProjectIconColor, ProjectIconOverride } from "@t3tools/contracts";
 import { msg } from "gt-react";
 
 export const PROJECT_ICON_COLORS: ReadonlyArray<{
@@ -123,4 +123,36 @@ const PROJECT_ICON_COLOR_CLASSES = Object.fromEntries(
 
 export function projectIconColorClassName(color: ProjectIconColor): string {
   return PROJECT_ICON_COLOR_CLASSES[color];
+}
+
+const PROJECT_ICON_TINT_CLASSES = {
+  gray: "before:bg-gray-500/8 dark:before:bg-gray-400/10",
+  red: "before:bg-red-500/8 dark:before:bg-red-400/10",
+  orange: "before:bg-orange-500/8 dark:before:bg-orange-400/10",
+  amber: "before:bg-amber-500/8 dark:before:bg-amber-400/10",
+  yellow: "before:bg-yellow-500/8 dark:before:bg-yellow-400/10",
+  lime: "before:bg-lime-500/8 dark:before:bg-lime-400/10",
+  green: "before:bg-green-500/8 dark:before:bg-green-400/10",
+  emerald: "before:bg-emerald-500/8 dark:before:bg-emerald-400/10",
+  teal: "before:bg-teal-500/8 dark:before:bg-teal-400/10",
+  cyan: "before:bg-cyan-500/8 dark:before:bg-cyan-400/10",
+  sky: "before:bg-sky-500/8 dark:before:bg-sky-400/10",
+  blue: "before:bg-blue-500/8 dark:before:bg-blue-400/10",
+  indigo: "before:bg-indigo-500/8 dark:before:bg-indigo-400/10",
+  violet: "before:bg-violet-500/8 dark:before:bg-violet-400/10",
+  purple: "before:bg-purple-500/8 dark:before:bg-purple-400/10",
+  fuchsia: "before:bg-fuchsia-500/8 dark:before:bg-fuchsia-400/10",
+  pink: "before:bg-pink-500/8 dark:before:bg-pink-400/10",
+  rose: "before:bg-rose-500/8 dark:before:bg-rose-400/10",
+} as const satisfies Record<ProjectIconColor, string>;
+
+export function projectIconTintClassName(color: ProjectIconColor): string {
+  return PROJECT_ICON_TINT_CLASSES[color];
+}
+
+/** The color behind a group, or undefined for no icon or an emoji, which have no color. */
+export function groupIconColor(
+  icon: ProjectIconOverride | null | undefined,
+): ProjectIconColor | undefined {
+  return icon && icon.kind !== "emoji" ? icon.color : undefined;
 }

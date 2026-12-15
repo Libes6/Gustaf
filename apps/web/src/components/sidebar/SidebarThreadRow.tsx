@@ -33,6 +33,7 @@ import {
   type ContextMenuSource,
   type EnvironmentId,
   type EnvironmentMachineKind,
+  type ProjectIconColor,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 
@@ -90,6 +91,7 @@ import { formatRelativeTime, parseTimestampDate } from "../../timestampFormat";
 import type { SidebarThreadSummary } from "../../types";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { cn } from "~/lib/utils";
+import { projectIconTintClassName } from "../../projectIconColors";
 import { textDirection } from "~/textDirection";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import {
@@ -658,6 +660,8 @@ type SidebarThreadRowProps = {
   onFileDropThreads?: ((threadRef: ScopedThreadRef, files: File[]) => void) | undefined;
   /** A sample row in the layout editor: no live git, pull request or issue lookups, no hover card. */
   preview?: boolean | undefined;
+  groupTint?: ProjectIconColor | undefined;
+  lastInGroup?: boolean | undefined;
 };
 
 // Mounted only while renaming, so each rename starts uncommitted.
@@ -1640,6 +1644,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     (bottomFolds ? 0 : titleLine === "bottom" ? 22 : 18) +
     (titleWraps && !titleGrows ? 20 : 0);
   const shows = (id: SidebarRowItemId) => !props.layout.hidden.some((token) => token.id === id);
+  const groupTintClassName =
+    props.groupTint &&
+    cn(
+      "relative isolate before:absolute before:inset-x-0 before:-top-px before:bottom-0 before:-z-10",
+      props.lastInGroup && "before:rounded-b-md",
+      projectIconTintClassName(props.groupTint),
+    );
 
   if (variant !== "card") {
     const multiline = variant === "folder-multiline";
@@ -1653,6 +1664,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           "list-none [content-visibility:auto] [contain-intrinsic-size:auto_--spacing(9)]",
           metaLine !== null && multiline && "[contain-intrinsic-size:auto_--spacing(13.5)]",
           sortable?.isDragging && "relative z-20",
+          groupTintClassName,
         )}
       >
         <Tooltip disabled={isRenaming || sortable?.isDragging || props.preview}>
@@ -1860,6 +1872,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       className={cn(
         "list-none py-0.5 [content-visibility:auto]",
         sortable?.isDragging && "relative z-20",
+        groupTintClassName,
       )}
       style={{ ...sortableRootProps.style, containIntrinsicSize: `auto ${cardHeight}px` }}
     >

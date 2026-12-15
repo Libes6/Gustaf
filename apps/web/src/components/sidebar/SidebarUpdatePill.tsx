@@ -26,7 +26,6 @@ import {
   isDesktopUpdateButtonDisabled,
   resolveDesktopUpdateButtonAction,
   shouldShowArm64IntelBuildWarning,
-  shouldToastDesktopUpdateActionResult,
 } from "../desktopUpdate.logic";
 import { showDesktopUpdateDownloadedToast } from "../desktopUpdate.toast";
 import { useCheckProviderUpdates } from "../ProviderUpdatesAction";
@@ -151,50 +150,67 @@ export async function downloadLocalUpdate(
     notifyDownloaded,
     reportError = toastUpdateError,
   }: { readonly notifyDownloaded: boolean; readonly reportError?: ReportLocalUpdateError },
-): Promise<boolean> {
+): Promise<string | null> {
   try {
     const result = await bridge.downloadUpdate();
     if (result.completed && notifyDownloaded) {
       showDesktopUpdateDownloadedToast(bridge, result.state);
     }
-    const actionError = shouldToastDesktopUpdateActionResult(result)
-      ? getDesktopUpdateActionError(result)
-      : null;
+    const actionError = getDesktopUpdateActionError(result);
     if (actionError) reportError(m(msg("Could not download update")), actionError);
-    return result.completed;
+    return result.completed ? getDesktopUpdateDownloadedVersion(result.state) : null;
   } catch (error) {
     reportError(
       m(msg("Could not start update download")),
       thrownErrorMessage(error, m) ?? m(msg("An unexpected error occurred.")),
     );
-    return false;
+    return null;
   }
 }
 
 export async function installLocalUpdate(
   bridge: DesktopBridge,
+  expectedVersion: string,
   reportError: ReportLocalUpdateError = toastUpdateError,
-  expectedVersion?: string,
 ): Promise<boolean> {
   try {
     const result = await installDesktopUpdate(bridge, expectedVersion);
-    if (!result.accepted) {
-      showDesktopUpdateDownloadedToast(bridge, result.state);
+    if (result.completed && result.accepted) return true;
+    const actionError = getDesktopUpdateActionError(result, expectedVersion, m);
+    if (actionError) {
+      reportError(m(msg("Could not install update")), actionError);
       return false;
     }
-    const actionError = shouldToastDesktopUpdateActionResult(result)
-      ? getDesktopUpdateActionError(result)
-      : null;
-    if (!actionError) return true;
-    reportError(m(msg("Could not install update")), actionError);
-    return false;
+    return result.accepted;
   } catch (error) {
     reportError(
       m(msg("Could not install update")),
-      thrownErrorMessage(error, m) ?? m(msg("An unexpected error occurred.")),
+      thrownErrorMessage(error, m) ?? m(msg("Install failed.")),
     );
     return false;
   }
+}
+
+export async function confirmAndInstallLocalUpdate(
+  bridge: DesktopBridge,
+  state: DesktopUpdateState,
+) {
+  const version = state.downloadedVersion;
+  if (!version) return;
+  try {
+    const confirmed = await ensureLocalApi().dialogs.confirm(
+      getDesktopUpdateInstallConfirmationMessage(state),
+      { initialFocus: "confirm" },
+    );
+    if (!confirmed) return;
+  } catch (error) {
+    toastUpdateError(
+      m(msg("Could not confirm update")),
+      thrownErrorMessage(error, m) ?? m(msg("Update confirmation failed.")),
+    );
+    return;
+  }
+  await installLocalUpdate(bridge, version);
 }
 
 export function SidebarUpdatePill() {
@@ -313,28 +329,7 @@ function SidebarUpdateControl() {
     }
 
     if (action === "install") {
-      let confirmed = false;
-      try {
-        confirmed = await ensureLocalApi().dialogs.confirm(
-          getDesktopUpdateInstallConfirmationMessage(state),
-          { initialFocus: "confirm" },
-        );
-      } catch (error) {
-        setIsActionPending(false);
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: gt("Could not confirm update"),
-            description: thrownErrorMessage(error, m) ?? gt("Update confirmation failed."),
-          }),
-        );
-        return;
-      }
-      if (!confirmed) {
-        setIsActionPending(false);
-        return;
-      }
-      void installLocalUpdate(bridge).finally(() => setIsActionPending(false));
+      void confirmAndInstallLocalUpdate(bridge, state).finally(() => setIsActionPending(false));
       return;
     }
 
@@ -384,7 +379,10 @@ function SidebarUpdateControl() {
             }
           : {}),
         ...(bridge && action !== "none"
-          ? { installLocal: (reportError) => installLocalUpdate(bridge, reportError) }
+          ? {
+              installLocal: (reportError, version) =>
+                installLocalUpdate(bridge, version, reportError),
+            }
           : {}),
       }),
     );
@@ -448,7 +446,10 @@ function SidebarUpdateControl() {
           current={everything.machines}
           local={local}
           icon={statusIcon}
-          {...(run.localVersion === null && action === "install" && window.desktopBridge
+          {...(run.localVersion === null &&
+          action === "install" &&
+          localUpdateVersion !== null &&
+          window.desktopBridge
             ? {
                 onRestart: async () => {
                   saveUpdateEverythingResult({
@@ -458,7 +459,7 @@ function SidebarUpdateControl() {
                     failures: [],
                     restarting: [],
                   });
-                  if (!(await installLocalUpdate(window.desktopBridge!))) {
+                  if (!(await installLocalUpdate(window.desktopBridge!, localUpdateVersion))) {
                     clearSavedUpdateEverythingResult();
                   }
                 },

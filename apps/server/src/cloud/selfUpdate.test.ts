@@ -490,7 +490,7 @@ it.layer(NodeServices.layer)("pruning runtimes on start", (it) => {
       input.executable === "own runtime"
         ? yield* fs.realPath(path.join(versionsDir, packageJson.version, "t3"))
         : "/usr/local/bin/node";
-    const removed = yield* ServerSelfUpdate.pruneRuntimesOnStart({
+    const removed = yield* ServerSelfUpdate.pruneRuntimes({
       baseDir,
       managed: input.managed ?? false,
     }).pipe(

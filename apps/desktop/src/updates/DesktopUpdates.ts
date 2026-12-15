@@ -395,6 +395,7 @@ export const make = Effect.gen(function* () {
   const updaterConfiguredRef = yield* Ref.make(false);
   const lastLoggedDownloadMilestoneRef = yield* Ref.make(-1);
   const notAppliedVersionRef = yield* Ref.make(Option.none<string>());
+  let previousInstallTarget: string | undefined;
   const downloadedFileRef = yield* Ref.make(Option.none<string>());
   // The release a track switch's database check cleared. A build crosses to another track only
   // through such a switch, and never below that release: version order alone cannot tell whether
@@ -632,7 +633,7 @@ export const make = Effect.gen(function* () {
         );
   });
 
-  // Install refreshes before downloading, and a second check could pick a stale, older release.
+  // A poll already checked the feed. Only explicit downloads and missing-file recovery refresh it.
   const downloadAvailableUpdate = Effect.fn("desktop.updates.downloadAvailableUpdate")(function* (
     refresh: boolean,
   ) {
@@ -912,8 +913,15 @@ export const make = Effect.gen(function* () {
         return yield* Effect.gen(function* () {
           yield* writeUpdateRestartMarker;
           yield* writeUpdateInProgressMarker;
-          const { downloadedVersion } = yield* Ref.get(updateStateRef);
-          if (downloadedVersion !== null) yield* writeInstallRecord(downloadedVersion);
+          const state = yield* Ref.get(updateStateRef);
+          if (state.downloadedVersion !== null) {
+            if (state.message !== null || state.errorContext !== null) {
+              yield* setState(
+                reduceDesktopUpdateStateOnDownloadComplete(state, state.downloadedVersion),
+              );
+            }
+            yield* writeInstallRecord(state.downloadedVersion);
+          }
           // Stop pooled backends and SSH tunnels before quitAndInstall can outrun their scope finalizers.
           const instances = yield* pool.list;
           // stop clears desiredRunning, so retain the recovery set beforehand.
@@ -998,7 +1006,6 @@ export const make = Effect.gen(function* () {
         state: yield* Ref.get(updateStateRef),
       };
     }
-    let installVersion = expectedVersion;
     const retained = yield* Ref.get(updateStateRef);
     const retainedVersion = retained.downloadedVersion;
     const retainsExpectedDownload =
@@ -1019,42 +1026,11 @@ export const make = Effect.gen(function* () {
           state: yield* Ref.get(updateStateRef),
         };
       }
-      if (expectedVersion !== undefined) {
-        installVersion = (yield* Ref.get(updateStateRef)).downloadedVersion ?? expectedVersion;
-      }
-    } else if (
-      // A download can be hours old: a release published since replaces it before restarting.
-      retainsExpectedDownload &&
-      (yield* checkForUpdates(
-        "install",
-        "acquire",
-        retained.channel !== desktopUpdateChannelOf(environment.appVersion),
-      )) &&
-      (yield* Ref.get(updateStateRef)).status === "available"
-    ) {
-      const refreshed = yield* Ref.get(updateStateRef);
-      // The updater compares a stale feed with the running build, not the retained download.
-      if (
-        refreshed.availableVersion === null ||
-        compareSemverVersions(refreshed.availableVersion, retainedVersion) <= 0
-      ) {
-        yield* setState(retained);
-      } else {
-        const download = yield* downloadAvailableUpdate(false);
-        if (!download.completed) {
-          return {
-            accepted: download.accepted,
-            completed: false,
-            failed: download.accepted,
-            state: yield* Ref.get(updateStateRef),
-          };
-        }
-        if (expectedVersion !== undefined) {
-          installVersion = (yield* Ref.get(updateStateRef)).downloadedVersion ?? expectedVersion;
-        }
-      }
     }
-    const result = yield* installDownloadedUpdate(installVersion);
+    const ready = yield* Ref.get(updateStateRef);
+    const result = yield* installDownloadedUpdate(
+      expectedVersion ?? ready.downloadedVersion ?? retainedVersion ?? undefined,
+    );
     return {
       accepted: result.accepted,
       completed: result.completed,
@@ -1063,9 +1039,20 @@ export const make = Effect.gen(function* () {
     };
   });
 
+  const checkAndPredownload = Effect.fn("DesktopUpdates.checkAndPredownload")(function* (
+    reason: string,
+  ) {
+    if (!(yield* checkForUpdates(reason))) return;
+    const state = yield* Ref.get(updateStateRef);
+    // Do not fetch again a build that failed to apply.
+    if (state.status === "available" && state.availableVersion !== previousInstallTarget) {
+      yield* downloadAvailableUpdate(false);
+    }
+  });
+
   const startUpdatePollers: Effect.Effect<void, never, Scope.Scope> = Effect.gen(function* () {
     yield* Effect.sleep(AUTO_UPDATE_STARTUP_DELAY).pipe(
-      Effect.andThen(checkForUpdates("startup")),
+      Effect.andThen(checkAndPredownload("startup")),
       Effect.catchCause((cause) => {
         if (Cause.hasInterruptsOnly(cause)) {
           return Effect.void;
@@ -1080,7 +1067,7 @@ export const make = Effect.gen(function* () {
       Effect.forkScoped,
     );
     yield* Effect.sleep(AUTO_UPDATE_POLL_INTERVAL).pipe(
-      Effect.andThen(checkForUpdates("poll")),
+      Effect.andThen(checkAndPredownload("poll")),
       Effect.forever,
       Effect.catchCause((cause) => {
         if (Cause.hasInterruptsOnly(cause)) {
@@ -1115,6 +1102,14 @@ export const make = Effect.gen(function* () {
             return;
           }
           if (isOffered(state) && state.availableVersion === info.version) return;
+          // A lagging mirror can offer a build newer than the app but older than its download.
+          if (
+            state.downloadedVersion !== null &&
+            compareSemverVersions(info.version, state.downloadedVersion) < 0
+          ) {
+            yield* setState(yield* noOfferState(state, yield* currentIsoTimestamp));
+            return;
+          }
 
           const checkedAt = yield* currentIsoTimestamp;
           const { releaseNotes, omittedReleaseCount } = normalizeDesktopUpdateReleaseNotes(
@@ -1305,6 +1300,8 @@ export const make = Effect.gen(function* () {
       yield* Ref.set(updaterConfigRef, updaterConfig);
 
       const notAppliedVersion = yield* readNotAppliedInstallVersion;
+      // During the install grace period the old app may still be running.
+      previousInstallTarget = Option.getOrUndefined(notAppliedVersion);
       yield* Ref.set(notAppliedVersionRef, notAppliedVersion);
       if (Option.isSome(notAppliedVersion)) {
         yield* logUpdaterWarning("the last update install did not apply", {

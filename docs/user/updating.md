@@ -1,9 +1,10 @@
 # Updating Gustaf
 
 The desktop app checks [GitHub Releases](https://github.com/Libes6/Gustaf/releases) and installs
-the update itself: it offers a newer version, downloads it, confirms it was signed with Gustaf's
-release key, and restarts into it. A download that fails that check is deleted and never
-installed. On macOS the app replaces itself in place, so it must sit in a folder you can write to
+the update itself: it offers a newer version, downloads it ahead of time, confirms it was signed with Gustaf's
+release key, and restarts into it when you choose. Preparing an update leaves the app running.
+A download that fails that check is deleted and never
+installed. Nightly builds can download several times a day; stable builds stay on the stable channel. On macOS the app replaces itself in place, so it must sit in a folder you can write to
 (such as `/Applications` on your own account). On Linux only the AppImage updates itself; a `.deb`
 install shows a link to the release instead. On Android, install a newer APK from the same
 releases over the one you already have; the app does not download it for you.
@@ -19,8 +20,11 @@ in one step. It updates outdated providers, then servers that are behind, then
 the desktop app you are using. Servers move to the
 version your desktop app is installing, or to your web app's version. A
 background service stays on its current release channel. A remote desktop app
-installs the latest release from its own channel. Hover the button to see what
-it will update.
+installs the latest release from its own channel. The desktop app and a server
+running as a Gustaf background service download that channel's update before
+you restart, and the download is checked against Gustaf's release key. Hover
+the button to see what it will update. Restarting is still your choice, because
+it can interrupt work.
 
 While it runs, the button widens to show progress. It names a machine that is
 taking longer than usual, and offers **Retry** for a server that failed. Click
@@ -178,6 +182,12 @@ when any of its enabled, outdated instances offers only a manual update command,
 or when its instances use different update commands, such as two instances that
 run different CLI installs. Update those by hand, or point every instance of the
 provider at the same CLI.
+
+Turn on **Automatically update provider CLIs** in **Settings → Providers → Advanced**
+to install compatible updates for that environment when no agent is working or
+waiting for approval. A new release is installed once it has been the latest for
+a day, and a failed update is retried once a day later. Provider update checks
+must be on. Pinned or manually installed CLIs are left alone.
 
 After a successful provider CLI update, Gustaf refreshes model discovery for
 every enabled instance of that provider using its own configuration. Connected

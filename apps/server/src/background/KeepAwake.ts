@@ -13,6 +13,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { keepAwakeModeOf, type KeepAwakeMode } from "@t3tools/contracts/settings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 import { windowsPowerShellPath } from "@t3tools/shared/windowsSystem";
@@ -131,6 +132,91 @@ const retryWithBackoff =
       Effect.tapCause((cause) => Effect.logWarning(message, { cause })),
       Effect.retry(backoff),
     );
+
+const providerWorkEvents = new Set([
+  "run.created",
+  "run.updated",
+  "provider-thread.updated",
+  "thread.deleted",
+  "thread.settled",
+]);
+
+// Background work `backgroundWorkHoldsCompletion` holds a thread for.
+const pendingBackgroundWork = (sql: SqlClient.SqlClient) => sql`
+      EXISTS (
+        SELECT 1 FROM orchestration_v2_projection_provider_threads AS provider_thread
+          INDEXED BY orchestration_v2_projection_provider_threads_pending_tasks_idx
+        WHERE (CASE WHEN json_valid(provider_thread.payload_json)
+               THEN json_array_length(provider_thread.payload_json, '$.pendingBackgroundTasks') > 0
+               ELSE 0 END)
+          -- Recovery skips deleted threads, so their pending tasks are never cleared.
+          AND NOT EXISTS (
+            SELECT 1 FROM orchestration_v2_projection_threads AS owner
+            WHERE owner.thread_id = provider_thread.thread_id AND owner.deleted_at IS NOT NULL
+          )
+          AND EXISTS (
+            SELECT 1 FROM json_each(
+              CASE WHEN json_valid(provider_thread.payload_json)
+              THEN provider_thread.payload_json ELSE '{}' END,
+              '$.pendingBackgroundTasks'
+            ) AS task
+            WHERE json_extract(task.value, '$.awaited') = 1
+              OR json_extract(task.value, '$.kind') IN ('subagent', 'background_task')
+          )
+      )
+`;
+
+/**
+ * Whether a provider CLI may be in use: a run, including one waiting on a person, or background
+ * work. A pull request watch does not count.
+ */
+export const hasProviderWork = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ readonly active: number }>`
+    SELECT (
+      EXISTS (
+        SELECT 1 FROM orchestration_v2_projection_runs
+        WHERE status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
+      )
+      OR ${pendingBackgroundWork(sql)}
+    ) AS active
+  `.pipe(NodeSqliteClient.readOnly);
+  return rows[0]?.active === 1;
+});
+
+/** Whether this server has provider work, read again on every event that can change it. */
+export const activeWork = Effect.fn("KeepAwake.activeWork")(function* (
+  check: typeof hasProviderWork,
+) {
+  const events = yield* OrchestrationEventStore.OrchestrationEventStore;
+  const sql = yield* SqlClient.SqlClient;
+  const hasWork = check.pipe(
+    Effect.provideService(SqlClient.SqlClient, sql),
+    retryWithBackoff("keep-awake could not read active work"),
+  );
+  // Read the cursor before the snapshot so a run changing in between is replayed, not missed.
+  return Stream.unwrap(
+    events.latestApplicationSequence.pipe(
+      retryWithBackoff("keep-awake could not read the event cursor"),
+      Effect.map((afterSequence) =>
+        Stream.concat(
+          Stream.succeed(undefined),
+          events
+            .streamApplicationEvents({ afterSequence })
+            .pipe(
+              Stream.filter(
+                (stored) => "event" in stored && providerWorkEvents.has(stored.event.type),
+              ),
+            ),
+        ),
+      ),
+    ),
+  ).pipe(
+    Stream.mapEffect(() => hasWork),
+    Stream.tapCause((cause) => Effect.logWarning("keep-awake event stream failed", { cause })),
+    Stream.retry(backoff),
+  );
+});
 
 class KeepAwakeInhibitorExited extends Schema.TaggedError<KeepAwakeInhibitorExited>()(
   "KeepAwakeInhibitorExited",

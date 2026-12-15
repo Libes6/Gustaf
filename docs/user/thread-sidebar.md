@@ -67,6 +67,17 @@ Choose **Move to project…** from an idle thread’s menu and select a project 
 
 If the workspace folder disappears, choose **Change project folder** to locate the project, or **Choose folder** to repair a single thread’s worktree. After restoring a folder yourself, choose **Check again**. **Continue without project** gives the thread an empty workspace.
 
+## Group related threads
+
+Turn on **Settings → Labs → Thread groups** for each machine. Right-click a thread and choose
+**New group** to give that group a name, an icon, and a color. Threads that share a group sit
+together in the sidebar under that icon. **Edit group** changes the name and icon for every
+thread in the group. **Leave group** takes one thread out.
+
+**Group color background**, under the same Labs switch, tints the group heading and its threads
+with the icon color. Emoji icons have no color, so they are not tinted. Dragging a grouped thread
+stays off, so a drag cannot split the group.
+
 ## Pin and reorder threads
 
 Pin a thread from its menu to keep it above your active work.

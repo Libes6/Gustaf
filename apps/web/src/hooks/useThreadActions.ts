@@ -14,6 +14,7 @@ import {
   EnvironmentAuthorizationError,
   EnvironmentId,
   type ScopedThreadRef,
+  type ThreadGroup,
   ThreadId,
   sessionGrantsScope,
 } from "@t3tools/contracts";
@@ -323,6 +324,9 @@ export function useThreadActions() {
     reportFailure: false,
   });
   const setThreadAutoSettleMutation = useOrchestrationCommand(threadEnvironment.setAutoSettle, {
+    reportFailure: false,
+  });
+  const setThreadGroupMutation = useOrchestrationCommand(threadEnvironment.setGroup, {
     reportFailure: false,
   });
   const reorderPinnedThreadMutation = useOrchestrationCommand(threadEnvironment.reorderPin, {
@@ -759,6 +763,20 @@ export function useThreadActions() {
     });
   };
 
+  const setThreadGroup = async (
+    target: ScopedThreadRef,
+    group: ThreadGroup | null,
+    expectedGroup?: ThreadGroup | null,
+  ) =>
+    setThreadGroupMutation({
+      environmentId: target.environmentId,
+      input: {
+        threadId: target.threadId,
+        group,
+        ...(expectedGroup === undefined ? {} : { expectedGroup }),
+      },
+    });
+
   const setThreadAutoSettle = async (target: ScopedThreadRef, enabled: boolean) => {
     if (!readEnvironmentSupportsAutoSettleOptOut(target.environmentId)) {
       return AsyncResult.failure(
@@ -1061,6 +1079,7 @@ export function useThreadActions() {
     reorderActiveThread,
     markThreadUnread,
     setThreadAutoSettle,
+    setThreadGroup,
     turnThreadIntoProject: (target: ScopedThreadRef) =>
       createProjectFromThread({
         environmentId: target.environmentId,

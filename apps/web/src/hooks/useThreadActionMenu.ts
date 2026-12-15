@@ -26,6 +26,7 @@ import {
   type ThreadActionMenuState,
 } from "../components/threadActionMenu.logic";
 import { titleRegenerationToast } from "../components/threadTitleRegenerationToast";
+import { openThreadGroupDialog } from "../components/threadGroupDialogState";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { copyThreadReference } from "../lib/copyThreadReference";
 import { m } from "../i18n/messages";
@@ -42,7 +43,7 @@ import {
   readThreadShell,
   useProjects,
 } from "../state/entities";
-import { usePrimaryEnvironmentId } from "../state/environments";
+import { readEnvironment, usePrimaryEnvironmentId } from "../state/environments";
 import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import {
@@ -93,6 +94,7 @@ export function useThreadActionMenu(input: {
     pinThread,
     confirmAndUnpinThread,
     setThreadAutoSettle,
+    setThreadGroup,
     archiveThread,
     deleteThread,
     markThreadUnread,
@@ -168,6 +170,10 @@ export function useThreadActionMenu(input: {
         canContinueElsewhere:
           threadCanStartHandoff(thread.handoff) && readCanMoveThreads(threadRef.environmentId),
         canTurnIntoProject: canTurnThreadIntoProject(threadRef),
+        threadGroupsEnabled:
+          readEnvironment(threadRef.environmentId)?.serverConfig?.settings.threadGroupsEnabled ===
+          true,
+        groupName: thread.group?.name ?? null,
       });
       const clicked = await settlePromise(() => api.contextMenu.show(items, position, source));
       if (clicked._tag === "Failure" || clicked.value === null) return;
@@ -270,6 +276,19 @@ export function useThreadActionMenu(input: {
         case "rename":
           onStartRename();
           return;
+        case "group-edit":
+          openThreadGroupDialog({
+            threadRef,
+            mode: thread.group ? "edit" : "create",
+          });
+          return;
+        case "group-leave": {
+          if (!thread.group) return;
+          await reportFailure(m(msg("Could not leave the group")), () =>
+            setThreadGroup(threadRef, null, thread.group),
+          );
+          return;
+        }
         case "regenerate-title": {
           if (isRegeneratingTitle) return;
           const toast = titleRegenerationToast([

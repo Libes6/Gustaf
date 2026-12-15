@@ -22,6 +22,8 @@ export type ThreadActionMenuId =
   | `snooze:${string}`
   | "unsnooze"
   | "rename"
+  | "group-edit"
+  | "group-leave"
   | "regenerate-title"
   | "mark-unread"
   | "share-guest"
@@ -134,6 +136,9 @@ export interface ThreadActionMenuState {
   readonly canMoveWorkspace?: boolean;
   /** A No project thread with its own folder, on a server that can promote it. */
   readonly canTurnIntoProject?: boolean;
+  /** Labs → Thread groups is on for this thread's machine. */
+  readonly threadGroupsEnabled?: boolean;
+  readonly groupName?: string | null;
   readonly shortcutLabel?: ((command: KeybindingCommand) => string | null) | undefined;
 }
 
@@ -243,6 +248,30 @@ export function buildThreadActionMenuItems(
       disabled: state.canRename === false,
       separatorBefore: true,
     },
+    ...(state.threadGroupsEnabled
+      ? [
+          state.groupName
+            ? {
+                id: "group-edit" as const,
+                label: resolve(msg("Edit group")),
+                icon: "list-tree",
+              }
+            : {
+                id: "group-edit" as const,
+                label: resolve(msg("New group")),
+                icon: "list-tree",
+              },
+          ...(state.groupName
+            ? [
+                {
+                  id: "group-leave" as const,
+                  label: resolve(msg("Leave group")),
+                  icon: "ungroup",
+                },
+              ]
+            : []),
+        ]
+      : []),
     ...(state.supports.titleRegeneration
       ? [
           {

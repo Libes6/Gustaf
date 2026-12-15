@@ -1,5 +1,4 @@
 {
-  "eef86042b35e9374": "Markera trådar",
   "5428216b468bdbf4": "Installera på Wear OS-klocka",
   "0f9a9eddbdbb6106": "Godkänn enhet",
   "7eb111638ce453ee": "Godkänn {name}",
@@ -6077,5 +6076,18 @@
   "704e94873cdbac7c": "Guest links need a running T3 Connect tunnel.",
   "caf36ceaff30669a": "This thread cannot be shared.",
   "2a78a93c50645113": "Failed to read the shared thread.",
-  "698660ac3ef7359b": "The guest link changed while it was being created."
+  "698660ac3ef7359b": "The guest link changed while it was being created.",
+  "3d4320b2497d393d": "Det gick inte att öppna kameran.",
+  "fd1316b1f627872b": "Godkännande behövs",
+  "59f966aa950ca7e5": "Markera trådar",
+  "13e6f2309e418404": "Markera som klar",
+  "1a27069ef2a35358": "Automatically update provider CLIs",
+  "88ced1b0e9245cd5": "Install newer provider CLIs when no agent is working. Needs provider update checks; pinned or manually installed CLIs are left alone.",
+  "a21fcfe973803872": "Ta foto",
+  "895d0769baee744b": "Ta foto eller spela in video",
+  "35895cb37b3d5911": "Tillåt åtkomst till mikrofonen i inställningarna för att spela in video med ljud.",
+  "9baf781bc27f6007": "Spelar in video",
+  "1932950653b19355": "Tryck för att ta ett foto eller håll inne för att spela in video med ljud",
+  "b3f3e0f229b6d9b9": "Spela in video",
+  "e8520f05a2f27cb3": "Stoppa videoinspelning"
 }

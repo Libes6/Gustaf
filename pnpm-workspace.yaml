@@ -103,6 +103,7 @@ overrides:
   mdast-util-to-hast: 13.2.1
   alchemy: "catalog:"
   expo-audio: 58.0.11
+  expo-camera: 58.0.14
   expo-network: 58.0.4
   "@clerk/expo-native-components": 0.4.4
   "@cursor/sdk": 1.4.2
@@ -226,6 +227,8 @@ patchedDependencies:
   micromark@4.0.2: patches/micromark@4.0.2.patch
   mdast-util-to-hast@13.2.1: patches/mdast-util-to-hast@13.2.1.patch
   expo-audio@58.0.11: patches/expo-audio@58.0.11.patch
+  # Android: a muted or empty camera clip is dropped instead of attached as a silent video.
+  expo-camera@58.0.14: patches/expo-camera@58.0.14.patch
   expo-video@58.0.13: patches/expo-video@58.0.13.patch
   expo-network@58.0.4: patches/expo-network@58.0.4.patch
   "@clerk/expo-native-components@0.4.4": patches/@clerk__expo-native-components@0.4.4.patch

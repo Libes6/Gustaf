@@ -384,7 +384,8 @@ const config: ExpoConfig = {
         cameraPermission: "Allow Gustaf to access your camera so you can scan pairing QR codes.",
         microphonePermission: false,
         barcodeScannerEnabled: true,
-        recordAudioAndroid: false,
+        // Voice input already declares RECORD_AUDIO. Camera clips need it too, without a second purpose string.
+        recordAudioAndroid: true,
       },
     ],
     [

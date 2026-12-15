@@ -1,5 +1,4 @@
 {
-  "eef86042b35e9374": "选择会话",
   "5428216b468bdbf4": "安装到 Wear OS 手表",
   "0f9a9eddbdbb6106": "批准设备",
   "7eb111638ce453ee": "批准 {name}",
@@ -6061,5 +6060,18 @@
   "704e94873cdbac7c": "Guest links need a running T3 Connect tunnel.",
   "caf36ceaff30669a": "This thread cannot be shared.",
   "2a78a93c50645113": "Failed to read the shared thread.",
-  "698660ac3ef7359b": "The guest link changed while it was being created."
+  "698660ac3ef7359b": "The guest link changed while it was being created.",
+  "3d4320b2497d393d": "无法打开相机。",
+  "fd1316b1f627872b": "需要批准",
+  "59f966aa950ca7e5": "选择会话",
+  "13e6f2309e418404": "收尾",
+  "1a27069ef2a35358": "Automatically update provider CLIs",
+  "88ced1b0e9245cd5": "Install newer provider CLIs when no agent is working. Needs provider update checks; pinned or manually installed CLIs are left alone.",
+  "a21fcfe973803872": "拍照",
+  "895d0769baee744b": "拍照或录像",
+  "35895cb37b3d5911": "请在设置中允许访问麦克风，以录制有声视频。",
+  "9baf781bc27f6007": "正在录像",
+  "1932950653b19355": "轻点拍照，长按录制有声视频",
+  "b3f3e0f229b6d9b9": "录制视频",
+  "e8520f05a2f27cb3": "停止录像"
 }

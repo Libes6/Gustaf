@@ -138,6 +138,11 @@ import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { registerSettleAndAdvance } from "../settleAndAdvance";
 import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib/chatThreadActions";
 import { useClientSettings } from "../hooks/useSettings";
+import { primaryServerSettingsAtom } from "../state/server";
+import { clusterThreadsByGroup } from "../lib/threadGroupLayout";
+import { groupIconColor } from "../projectIconColors";
+import { SidebarThreadGroupHeading } from "./sidebar/SidebarThreadGroupHeading";
+import { openThreadGroupDialog } from "./threadGroupDialogState";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { useNowMinute } from "../hooks/useNowMinute";
@@ -963,6 +968,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     unpinThread,
     confirmAndUnpinThread,
     setThreadAutoSettle,
+    setThreadGroup,
     turnThreadIntoProject,
     reorderPinnedThread,
     reorderActiveThread,
@@ -1015,6 +1021,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   });
   const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
+  const sidebarThreadGroupTint = useClientSettings((settings) => settings.sidebarThreadGroupTint);
+  const threadGroupsEnabled = useAtomValue(primaryServerSettingsAtom).threadGroupsEnabled;
   const folderRowsMultiline = useClientSettings((settings) => settings.boringSidebarMultilineRows);
   const storedRowLayout = useClientSettings((settings) => settings.sidebarRowLayout);
   const newThreadContext = useHandleNewThread();
@@ -2003,7 +2011,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       list: readonly EnvironmentThreadShell[],
       section: SidebarSection,
     ): SidebarListItem[] =>
-      list.map((thread) => {
+      clusterThreadsByGroup(list, threadGroupsEnabled).map((thread) => {
         const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
         return { kind: "thread", key, section };
       });
@@ -2042,7 +2050,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   })();
   // Preserve the list while streamed updates leave order unchanged to retain row memoization.
   const sidebarListItemsKey = sidebarListItemsFresh
-    .map((item) => (item.kind === "thread" ? item.section + ":" + item.key : item.marker))
+    .map((item) =>
+      item.kind === "thread"
+        ? `${item.section}:${item.key}:${threadByKey.get(item.key)?.group?.id ?? ""}:${threadByKey.get(item.key)?.group?.name ?? ""}`
+        : item.marker,
+    )
     .join("\n");
   const [sidebarListItemsState, setSidebarListItems] = useState(sidebarListItemsFresh);
   const [sidebarListItemsKeyState, setSidebarListItemsKeyState] = useState(sidebarListItemsKey);
@@ -2757,6 +2769,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 threadCanStartHandoff(thread.handoff) &&
                 readCanMoveThreads(threadRef.environmentId),
               canTurnIntoProject: canTurnThreadIntoProject(threadRef),
+              threadGroupsEnabled:
+                serverConfigs.get(thread.environmentId)?.settings.threadGroupsEnabled === true,
+              groupName: thread.group?.name ?? null,
               canRename: !fromSearch,
               canPopout: threadPopoutWindowsEnabled && threadPopoutsSupported,
               isPoppedOut: wasPoppedOut,
@@ -2889,6 +2904,27 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           case "rename":
             startThreadRename(threadRef, thread.title);
             return;
+          case "group-edit":
+            openThreadGroupDialog({
+              threadRef,
+              mode: thread.group ? "edit" : "create",
+            });
+            return;
+          case "group-leave": {
+            if (!thread.group) return;
+            const result = await setThreadGroup(threadRef, null, thread.group);
+            if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+              const error = squashAtomCommandFailure(result);
+              toastManager.add(
+                stackedThreadToast({
+                  type: "error",
+                  title: gt("Could not leave the group"),
+                  description: thrownErrorMessage(error, m) ?? gt("An error occurred."),
+                }),
+              );
+            }
+            return;
+          }
           case "share-guest":
             openGuestShareDialog(threadRef);
             return;
@@ -3538,6 +3574,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         section: SidebarSection,
                         // The tree row of the project folder this row sits in.
                         folderRow?: string,
+                        groupChrome?: {
+                          readonly tint: ReturnType<typeof groupIconColor>;
+                          readonly lastInGroup: boolean;
+                        },
                       ) => {
                         const threadKey = scopedThreadKey(
                           scopeThreadRef(thread.environmentId, thread.id),
@@ -3559,7 +3599,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             sortableDisabled={
                               renamingThreadKey === threadKey ||
                               !draggableThreadKeys.has(threadKey) ||
-                              optimisticDrop !== null
+                              optimisticDrop !== null ||
+                              (threadGroupsEnabled && thread.group != null)
                             }
                             thread={thread}
                             variant={rowVariant}
@@ -3651,6 +3692,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             onUnpin={attemptUnpin}
                             onAcknowledgeWoke={acknowledgeWoke}
                             onFileDropThreads={handleThreadFileDrop}
+                            groupTint={sidebarThreadGroupTint ? groupChrome?.tint : undefined}
+                            lastInGroup={groupChrome?.lastInGroup}
                           />
                         );
                       };
@@ -3669,11 +3712,57 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           onDraftContextMenu={handleDraftContextMenu}
                         />,
                       ];
+                      const pushGroupedRow = (
+                        thread: EnvironmentThreadShell,
+                        section: SidebarSection,
+                        list: readonly EnvironmentThreadShell[],
+                        index: number,
+                        folderRow?: string,
+                      ) => {
+                        const group = threadGroupsEnabled ? (thread.group ?? null) : null;
+                        const previousId = list[index - 1]?.group?.id;
+                        const nextId = list[index + 1]?.group?.id;
+                        if (group && group.id !== previousId) {
+                          let end = index + 1;
+                          while (list[end]?.group?.id === group.id) end++;
+                          items.push(
+                            <SidebarThreadGroupHeading
+                              key={`group:${section}:${folderRow ?? ""}:${group.id}`}
+                              group={group}
+                              count={end - index}
+                              tint={sidebarThreadGroupTint ? groupIconColor(group.icon) : undefined}
+                            />,
+                          );
+                        }
+                        items.push(
+                          renderThreadRow(thread, section, folderRow, {
+                            tint: group ? groupIconColor(group.icon) : undefined,
+                            lastInGroup: Boolean(group && group.id !== nextId),
+                          }),
+                        );
+                      };
                       for (const item of sidebarListItems) {
                         if (item.kind === "thread") {
                           // Folders draw active rows in their own place below.
                           if (projectFolders !== null && item.section === "active") continue;
-                          items.push(renderThreadRow(threadByKey.get(item.key)!, item.section));
+                          const sectionList =
+                            item.section === "pinned"
+                              ? pinnedThreads
+                              : item.section === "working"
+                                ? visibleWorkingThreads
+                                : item.section === "snoozed"
+                                  ? visibleSnoozedThreads
+                                  : item.section === "settled"
+                                    ? renderedSettledThreads
+                                    : activeThreads;
+                          const arranged = clusterThreadsByGroup(sectionList, threadGroupsEnabled);
+                          const index = arranged.findIndex(
+                            (thread) =>
+                              scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)) ===
+                              item.key,
+                          );
+                          const thread = threadByKey.get(item.key)!;
+                          pushGroupedRow(thread, item.section, arranged, index);
                           continue;
                         }
                         if (projectFolders !== null && item.marker === "active-placeholder") {
@@ -3689,15 +3778,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 onContextMenu={handleProjectFolderContextMenu}
                               />,
                             );
-                            for (const thread of folder.threads) {
-                              items.push(
-                                renderThreadRow(
-                                  thread,
-                                  "active",
-                                  sidebarFolderRowId(folder.group.projectKey),
-                                ),
+                            const arranged = clusterThreadsByGroup(
+                              folder.threads,
+                              threadGroupsEnabled,
+                            );
+                            arranged.forEach((thread, index) => {
+                              pushGroupedRow(
+                                thread,
+                                "active",
+                                arranged,
+                                index,
+                                sidebarFolderRowId(folder.group.projectKey),
                               );
-                            }
+                            });
                           }
                           continue;
                         }
