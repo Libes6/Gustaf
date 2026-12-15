@@ -13795,5 +13795,12 @@
   "fdce7a834dd0dc4e": "Pop out into window",
   "3c308ae0ad70a2b1": "Right-click a thread to open it in its own window.",
   "d5955ff43dc976f4": "Thread pop-out windows",
-  "0419a86dcbff1088": "beta popout pop out detach floating standalone thread window"
+  "0419a86dcbff1088": "beta popout pop out detach floating standalone thread window",
+  "9ac86d9a92dfda2c": "current",
+  "bbfee7d6375fc94b": [["position"], " of ", ["count"]],
+  "f52752fa2ecef485": "Current",
+  "1def7da6605df6de": "Recent threads",
+  "8e36744e6d4d7f62": "Release to open",
+  "a18ad75272919742": "Recent Threads: Next",
+  "ce5ca2a15e248983": "Recent Threads: Previous"
 }

@@ -255,13 +255,30 @@ const subjectCache = new WeakMap<
   }
 >();
 
+/** A thread search subject's recency alone, for callers that rank without searching. */
+export function threadSearchRecency(thread: ThreadSearchShell) {
+  const activityAt = getThreadSortTimestamp(thread, "updated_at");
+  const localOpenedAt = localThreadOpens.get(`${thread.environmentId}:${thread.id}`) ?? 0;
+  // This client's own latest open counts too: the server merged it, or has
+  // no record yet (an older server ignores opens).
+  const opens =
+    localOpenedAt > (thread.opens?.openedAt ?? 0)
+      ? {
+          score: 1,
+          picks: [],
+          ...thread.opens,
+          openedAt: localOpenedAt,
+        }
+      : (thread.opens ?? null);
+  return { activityAt: Number.isFinite(activityAt) ? activityAt : null, opens };
+}
+
 function buildThreadSearchSubject(
   thread: ThreadSearchShell,
   projectTitle: string | null | undefined,
   environmentLabel: string | null | undefined,
 ): ThreadSearchSubject {
-  const activityAt = getThreadSortTimestamp(thread, "updated_at");
-  const localOpenedAt = localThreadOpens.get(`${thread.environmentId}:${thread.id}`) ?? 0;
+  const { activityAt, opens } = threadSearchRecency(thread);
   return {
     id: thread.id,
     title: thread.title,
@@ -269,13 +286,8 @@ function buildThreadSearchSubject(
     projectTitle: projectTitle ?? null,
     environmentLabel: environmentLabel ?? null,
     pullRequests: threadSearchPullRequests(thread),
-    activityAt: Number.isFinite(activityAt) ? activityAt : null,
-    // This client's own latest open counts too: the server merged it, or has
-    // no record yet (an older server ignores opens).
-    opens:
-      localOpenedAt > (thread.opens?.openedAt ?? 0)
-        ? { score: 1, picks: [], ...thread.opens, openedAt: localOpenedAt }
-        : (thread.opens ?? null),
+    activityAt,
+    opens,
   };
 }
 

@@ -225,3 +225,5 @@ keyboard repeat; if repeat is disabled, use two presses or the application menu.
 Change **Settings → General → Confirmations → Quit shortcut** to **Direct** for a
 single press or **Double press** for two presses only. Choosing **Quit** from the
 application menu always quits immediately.
+
+On desktop, press Ctrl+Tab to switch to the last thread. Hold Ctrl and press Tab or Shift+Tab to cycle through recent threads. Release Ctrl to open the highlighted thread.
