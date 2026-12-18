@@ -5,8 +5,11 @@
  */
 import {
   ComputerUseVoice,
+  ComputerUseTiming,
+  ComputerUseVisible,
   type ComputerUseBackground,
   type ComputerUseDisplay,
+  type ComputerUseSenseRegions,
   type ComputerUseFrontApp,
   type ComputerUsePermission,
   type ComputerUsePermissions,
@@ -67,6 +70,7 @@ export interface ComputerUseProbe {
 }
 
 export interface ComputerUseRawImage extends ComputerUseVoice {
+  readonly timing?: ComputerUseTiming;
   readonly digest?: string;
   /** Base64 PNG, empty when the supplied digest matches. */
   readonly data: string;
@@ -85,6 +89,16 @@ export class ComputerUseBackend extends Context.Service<
     ) => Effect.Effect<void, ComputerUseBackendError>;
     readonly displays: Effect.Effect<readonly ComputerUseDisplay[], ComputerUseBackendError>;
     readonly probe: Effect.Effect<ComputerUseProbe, ComputerUseBackendError>;
+    readonly sense: (
+      display: number,
+      width: number,
+      height: number,
+      regions: ComputerUseSenseRegions,
+      reset: boolean,
+    ) => Effect.Effect<
+      number | readonly [number, number] | ComputerUseVisible,
+      ComputerUseBackendError
+    >;
     readonly capture: (
       display: number,
       width: number,
@@ -144,6 +158,7 @@ const HelperContext = Schema.Struct({
 });
 const HelperImage = Schema.Struct({
   ...ComputerUseVoice.fields,
+  timing: Schema.optionalKey(ComputerUseTiming),
   digest: Schema.optionalKey(Schema.String),
   data: Schema.String,
   width: Schema.Int.check(Schema.isGreaterThan(0)),
@@ -361,6 +376,16 @@ const make = Effect.gen(function* () {
         ...(windowTitle === undefined ? {} : { windowTitle }),
       })),
       Effect.withSpan("ComputerUseBackend.probe"),
+    ),
+    sense: Effect.fn("ComputerUseBackend.sense")((display, width, height, regions, reset) =>
+      call({ op: "sense", display, width, height, regions, reset }, QUICK).pipe(
+        Effect.flatMap(
+          decodeResult(
+            Schema.Union([Schema.Int, Schema.Tuple([Schema.Int, Schema.Int]), ComputerUseVisible]),
+            "capture-failed",
+          ),
+        ),
+      ),
     ),
     capture: Effect.fn("ComputerUseBackend.capture")(function* (
       display,

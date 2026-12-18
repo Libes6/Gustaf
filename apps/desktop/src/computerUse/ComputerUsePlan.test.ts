@@ -6,6 +6,7 @@ import {
   captureIsCurrent,
   captureSize,
   keyCode,
+  planInputs,
   pressKeys,
   toGlobal,
   typeText,
@@ -141,4 +142,40 @@ describe("computer-use plan", () => {
     }
     for (const name of ["\0", "я", "constructor"]) expect(keyCode(name)).toBeUndefined();
   });
+});
+
+it("starts a long stroke within one point of mouse-down and reaches the endpoint", () => {
+  const from = { captureId: "c1", x: 10, y: 20 };
+  const inputs = planInputs({ type: "drag", from, to: { ...from, x: 810 } }, ({ x, y }) => ({
+    x,
+    y,
+  }));
+  expect(inputs[2]).toMatchObject({ kind: "move", dragging: "left", x: 11, y: 20 });
+  expect(inputs.at(-2)).toMatchObject({ kind: "move", dragging: "left", x: 810, y: 20 });
+  expect(inputs.at(-1)).toMatchObject({ kind: "button", down: false, x: 810, y: 20 });
+});
+
+it("draws a closed ellipse inside the specified box with a single press", () => {
+  const inputs = planInputs(
+    {
+      type: "ellipse",
+      from: { captureId: "one", x: 150, y: 130 },
+      to: { captureId: "one", x: 50, y: 70 },
+    },
+    ({ x, y }) => ({ x, y }),
+  );
+  expect(inputs.filter((i) => i.kind === "button")).toEqual(
+    [true, false].map((down) => ({
+      kind: "button",
+      x: 150,
+      y: 100,
+      button: "left",
+      down,
+      clicks: 1,
+    })),
+  );
+  expect(inputs.at(-2)).toMatchObject({ kind: "move", dragging: "left", x: 150, y: 100 });
+  for (const i of inputs) {
+    if (i.kind === "move") expect(((i.x - 100) / 50) ** 2 + ((i.y - 100) / 30) ** 2).toBeCloseTo(1);
+  }
 });

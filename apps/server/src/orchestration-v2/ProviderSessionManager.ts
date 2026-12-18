@@ -2447,7 +2447,7 @@ export const layerWithOptions = (
           /** Session release unloads only the threads it would archive, and never waits. */
           readonly archiveOnly?: boolean;
         }): Effect.fn.Return<void> {
-          const outcome = yield* threadAttachment.withLock(
+          const attempt = threadAttachment.withLock(
             threadAttachmentKey(input),
             Effect.gen(function* () {
               const key = sessionKey(input.providerSessionId);
@@ -2556,10 +2556,12 @@ export const layerWithOptions = (
               return "unloaded" as const;
             }),
           );
-          // Wait outside the lock so the next attach is not blocked.
-          if (typeof outcome === "object" && input.archiveOnly !== true) {
+          // Long-running dev servers can defer unload for days. Reacquire the lock
+          // on each probe without retaining a chain of nested spans and generators.
+          while (true) {
+            const outcome = yield* attempt;
+            if (typeof outcome !== "object" || input.archiveOnly === true) return;
             yield* Effect.sleep(Duration.millis(outcome.retryAfterMs));
-            return yield* unloadIdleThread(input);
           }
         },
       );

@@ -96,6 +96,7 @@ const makeWorld = (): World => ({
 const fakeBackend = (world: World, lock: Lock) =>
   ComputerUseBackend.ComputerUseBackend.of({
     supported: world.supported,
+    sense: () => Effect.succeed(0),
     permissions: Effect.suspend(() => {
       world.calls += 1;
       return world.permissionsFail
@@ -616,6 +617,75 @@ describe("ComputerUseExecutor channel", () => {
       assert.notProperty(status, "owner");
       assert.isUndefined(r.lock.holder);
     }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "draws four strokes in one operation, rejects stale steps and resumes after pause",
+    () =>
+      Effect.gen(function* () {
+        const r = yield* rig();
+        r.world.probe = {
+          ...r.world.probe,
+          app: { name: "Board", bundleId: "demo.board", pid: 5 },
+        };
+        const pipe = yield* connectPipe(r.executor, yield* Scope.Scope);
+        yield* pipe.request({ id: 1, op: "start", owner: owner("A") });
+        const sessionToken = (
+          decodeReply(yield* pipe.reply) as { result: { sessionToken: string } }
+        ).result.sessionToken;
+        yield* pipe.event;
+        yield* pipe.request({ id: 2, op: "screenshot", sessionToken });
+        assert.deepInclude(yield* pipe.reply, { ok: true });
+        const watch = {
+          id: 20,
+          op: "sense",
+          reset: true,
+          sessionToken,
+          captureId: "c1",
+          regions: [{ match: "cross", bounds: [0, 0, 120, 120] }],
+        };
+        yield* pipe.request(watch);
+        assert.deepInclude(yield* pipe.reply, { ok: true, result: 0 });
+        yield* pipe.request({
+          ...watch,
+          id: 21,
+          regions: [{ match: "cross", bounds: [0, 0, 99999, 120] }],
+        });
+        assert.deepInclude(yield* pipe.reply, { ok: false });
+        const steps = [
+          [100, 50, 100, 350],
+          [200, 50, 200, 350],
+          [0, 150, 300, 150],
+          [0, 250, 300, 250],
+        ].map(([x, y, toX, toY]) => ({ type: "drag", x, y, toX, toY }));
+        yield* pipe.request({
+          id: 3,
+          op: "run",
+          sessionToken,
+          run: { captureId: "c1", steps: [steps[0], { type: "click", x: 9999, y: 0 }] },
+        });
+        assert.deepInclude(yield* pipe.reply, { ok: false });
+        assert.lengthOf(r.world.inputs, 0);
+        const original = r.world.probe;
+        r.world.probe = { ...original, windowTitle: "Other document" };
+        yield* pipe.request({ id: 31, op: "run", sessionToken, run: { captureId: "c1", steps } });
+        assert.deepInclude(yield* pipe.reply, { ok: false });
+        assert.lengthOf(r.world.inputs, 0);
+        r.world.probe = original;
+        yield* pipe.request({ id: 4, op: "run", sessionToken, run: { captureId: "c1", steps } });
+        assert.deepInclude(yield* pipe.reply, { ok: true });
+        assert.lengthOf(
+          r.world.inputs.filter((i) => i.kind === "button" && i.down),
+          4,
+        );
+        yield* pipe.request({ id: 5, op: "pause", sessionToken });
+        assert.deepInclude(yield* pipe.reply, { ok: true });
+        assert.equal(r.world.liveStopped, true);
+        yield* pipe.request({ id: 6, op: "run", sessionToken, run: { captureId: "c2", steps } });
+        assert.deepInclude(yield* pipe.reply, { ok: false });
+        yield* pipe.request({ id: 7, op: "screenshot", sessionToken });
+        assert.deepInclude(yield* pipe.reply, { ok: true });
+      }).pipe(Effect.scoped),
   );
 
   // The server decodes these with packages/contracts; the same file is its test.

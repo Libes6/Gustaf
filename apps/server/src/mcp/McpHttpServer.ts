@@ -128,6 +128,7 @@ import { HtmlPreviewTool, HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolki
 import * as ComputerUseHandlers from "./toolkits/computerUse/handlers.ts";
 import {
   ComputerScreenshotTool,
+  ComputerRunTool,
   ComputerScreenshotToolkit,
   ComputerStandardToolkit,
 } from "./toolkits/computerUse/tools.ts";
@@ -1104,6 +1105,24 @@ const registerComputerScreenshot = Effect.fn("McpHttpServer.registerComputerScre
         isComputerUseError(error) || isOrchestratorMcpFailure(error)
           ? error.message
           : (parameterValidationMessage(error) ?? "Mac screenshot failed."),
+    );
+    yield* registerImageTool(
+      ComputerRunTool,
+      (payload) =>
+        built
+          .handle("computer_run", payload)
+          .pipe(Stream.unwrap, Stream.run(Sink.last()), Effect.flatMap(Effect.fromOption)),
+      (effect) =>
+        effect.pipe(
+          Effect.provideService(ComputerUseService.ComputerUseService, computerUse),
+          Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
+        ),
+      "screenshot",
+      // Both are written by the server or the desktop for the agent; neither carries screen content.
+      (error) =>
+        isComputerUseError(error) || isOrchestratorMcpFailure(error)
+          ? error.message
+          : (parameterValidationMessage(error) ?? "Mac action sequence failed."),
     );
   },
 );

@@ -109,6 +109,7 @@ export function actionPoints(action: ComputerUseAction): readonly ComputerUseIma
     case "click":
     case "scroll":
       return [action.at];
+    case "ellipse":
     case "drag":
       return [action.from, action.to];
     default:
@@ -142,6 +143,35 @@ export function planInputs(
       }
       return inputs;
     }
+    case "ellipse": {
+      const a = resolve(action.from);
+      const b = resolve(action.to);
+      const rx = Math.abs(b.x - a.x) / 2;
+      const ry = Math.abs(b.y - a.y) / 2;
+      if (rx < 1 || ry < 1) throw invalid("An ellipse needs a nonempty bounding box.");
+      const cx = (a.x + b.x) / 2;
+      const cy = (a.y + b.y) / 2;
+      const start = { x: cx + rx, y: cy };
+      const inputs: ComputerUseInput[] = [
+        { kind: "move", ...start },
+        { kind: "button", ...start, button: "left", down: true, clicks: 1 },
+      ];
+      const count = clamp(Math.ceil(Math.PI * Math.sqrt(Math.max(rx, ry))), 24, 64);
+      for (let i = 1; i < count; i++) {
+        const angle = (2 * Math.PI * i) / count;
+        inputs.push({
+          kind: "move",
+          dragging: "left",
+          x: cx + rx * Math.cos(angle),
+          y: cy + ry * Math.sin(angle),
+        });
+      }
+      inputs.push(
+        { kind: "move", dragging: "left", ...start },
+        { kind: "button", ...start, button: "left", down: false, clicks: 1 },
+      );
+      return inputs;
+    }
     case "drag": {
       const button = action.button ?? "left";
       const from = resolve(action.from);
@@ -150,8 +180,13 @@ export function planInputs(
         { kind: "move", ...from },
         { kind: "button", ...from, button, down: true, clicks: 1 },
       ];
-      for (let step = 1; step <= DRAG_STEPS; step++) {
-        const part = step / DRAG_STEPS;
+      // Preview starts ink at the first dragged event. Keep it close to mouse-down.
+      const first = Math.min(
+        1 / DRAG_STEPS,
+        1 / Math.max(1, Math.hypot(to.x - from.x, to.y - from.y)),
+      );
+      for (let step = 0; step < DRAG_STEPS; step++) {
+        const part = first + (1 - first) * (step / (DRAG_STEPS - 1));
         inputs.push({
           kind: "move",
           x: from.x + (to.x - from.x) * part,

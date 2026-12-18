@@ -3,6 +3,10 @@
  * action, checked here before it reaches the desktop app's executor.
  */
 import {
+  type ComputerUseRun,
+  type ComputerUseLabel,
+  type ComputerUseScan,
+  ComputerUseVisible,
   type ComputerUseAction,
   type ComputerUseCaptureGeometry,
   type ComputerUseContext,
@@ -14,11 +18,13 @@ import {
   type ComputerUsePermission,
   ComputerUseStatus,
   ComputerUseVoice,
+  ComputerUseTiming,
   COMPUTER_USE_UNSUPPORTED_STATUS,
   type EnvironmentId,
   type ProviderInstanceId,
   type ThreadId,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -42,6 +48,8 @@ export interface ComputerUseCaller {
 }
 
 export interface ComputerUseScreenshot extends ComputerUseVoice {
+  readonly reaction?: number;
+  readonly timing?: ComputerUseTiming;
   readonly geometry: ComputerUseCaptureGeometry;
   readonly png: string;
   readonly unchanged?: boolean;
@@ -83,6 +91,15 @@ export class ComputerUseService extends Context.Service<
         readonly sinceCaptureId?: string | undefined;
       },
     ) => Effect.Effect<ComputerUseScreenshot, ComputerUseError>;
+    readonly visible: (
+      caller: ComputerUseCaller,
+      captureId: string,
+      scan: ComputerUseScan,
+    ) => Effect.Effect<ComputerUseVisible, ComputerUseError>;
+    readonly run: (
+      caller: ComputerUseCaller,
+      run: ComputerUseRun & { readonly press?: ComputerUseLabel },
+    ) => Effect.Effect<ComputerUseScreenshot, ComputerUseError>;
     readonly act: (
       caller: ComputerUseCaller,
       action: ComputerUseAction,
@@ -91,7 +108,7 @@ export class ComputerUseService extends Context.Service<
       caller: ComputerUseCaller,
       seconds: number,
     ) => Effect.Effect<void, ComputerUseError>;
-    /** The agent gives control back; the user must allow the thread again. */
+    /** Pause capture while retaining the user’s thread grant. */
     readonly release: (caller: ComputerUseCaller) => Effect.Effect<void, ComputerUseError>;
   }
 >()("t3/computerUse/ComputerUseService") {}
@@ -115,6 +132,8 @@ const needsVision = () =>
       "Call computer_screenshot first. Read the verification image and repeat computer_screenshot with visionCode. If you cannot see it, stop and tell the user this session needs MCP image support.",
   });
 const decodeStatus = Schema.decodeUnknownEffect(ComputerUseStatus);
+const decodeVisible = Schema.decodeUnknownEffect(ComputerUseVisible);
+const decodePoint = Schema.decodeUnknownOption(Schema.Tuple([Schema.Int, Schema.Int]));
 const decodeGeometry = Schema.decodeUnknownEffect(CaptureGeometrySchema);
 const decodeDisplays = Schema.decodeUnknownEffect(Schema.Array(DisplaySchema));
 const decodeContext = Schema.decodeUnknownEffect(ContextSchema);
@@ -124,6 +143,7 @@ const decodeSessionToken = Schema.decodeUnknownEffect(
 const decodePng = Schema.decodeUnknownEffect(
   Schema.Struct({
     ...ComputerUseVoice.fields,
+    timing: Schema.optionalKey(ComputerUseTiming),
     data: Schema.String,
     unchanged: Schema.optional(Schema.Boolean),
   }),
@@ -274,7 +294,138 @@ export const make = Effect.gen(function* () {
     yield* status.pipe(forkParked);
   }
 
+  const observe = Effect.fn("ComputerUseService.observe")(function* (
+    held: Grant,
+    shot: unknown,
+    frame: ComputerUseVoice & {
+      timing?: ComputerUseTiming;
+      data: string;
+      unchanged?: boolean | undefined;
+    },
+  ) {
+    const geometry = yield* decodeGeometry(shot).pipe(Effect.mapError(malformed));
+    const { data, unchanged, ...voice } = frame;
+    const displays = yield* executor
+      .request({ op: "displays", sessionToken: held.sessionToken })
+      .pipe(Effect.flatMap((value) => decodeDisplays(value).pipe(Effect.mapError(malformed))));
+    const context = yield* executor
+      .request({ op: "context", sessionToken: held.sessionToken })
+      .pipe(Effect.flatMap((value) => decodeContext(value).pipe(Effect.mapError(malformed))));
+    return {
+      geometry,
+      png: data,
+      ...voice,
+      displays,
+      context,
+      ...(unchanged ? { unchanged: true } : {}),
+    };
+  });
   return ComputerUseService.of({
+    visible: Effect.fn("ComputerUseService.visible")(function* (caller, captureId, scan) {
+      return yield* inSession(caller, (held) =>
+        Effect.gen(function* () {
+          if (!matches(held, caller) || held.vision?.pending !== undefined)
+            return yield* needsVision();
+          const reply = yield* executor.request({
+            op: "sense",
+            sessionToken: held.sessionToken,
+            captureId,
+            regions: [scan],
+            reset: false,
+          });
+          if (reply === -1) return { visible: [] };
+          if (reply === -2)
+            return yield* new ComputerUseError({
+              code: "invalid-action",
+              message: "More than one matching control. No input sent.",
+            });
+          const result = yield* decodeVisible(reply).pipe(Effect.mapError(malformed));
+          if (result.visible.some((index) => !("labels" in scan) || index >= scan.labels.length))
+            return yield* malformed();
+          return result;
+        }),
+      );
+    }),
+    run: Effect.fn("ComputerUseService.run")(function* (caller, run) {
+      return yield* inSession(caller, (held) =>
+        Effect.gen(function* () {
+          if (!matches(held, caller) || held.vision?.pending !== undefined)
+            return yield* needsVision();
+          let batch = run;
+          let reaction: number | undefined;
+          if (run.react || run.press) {
+            const regions = run.react?.regions ?? [];
+            const timeoutMs = run.react?.timeoutMs ?? 4000;
+            if (
+              (run.steps.length > 0 &&
+                (regions.length !== run.steps.length ||
+                  regions.some((r) => r.match === "changed"))) ||
+              run.steps.some((step) => step.type !== "click" && step.type !== "ellipse")
+            )
+              return yield* new ComputerUseError({
+                code: "invalid-action",
+                message: "Supply one click or ellipse per watch region.",
+              });
+            const deadline = (yield* Clock.currentTimeNanos) + BigInt(timeoutMs) * 1000000n;
+            let reset = true;
+            while (true) {
+              const found = yield* executor.request({
+                op: "sense",
+                reset,
+                sessionToken: held.sessionToken,
+                captureId: run.captureId,
+                regions: run.press ? [run.press] : regions,
+              });
+              reset = false;
+              if ((yield* Clock.currentTimeNanos) >= deadline)
+                return yield* new ComputerUseError({
+                  code: "failed",
+                  message: "Watch timed out. No input sent.",
+                });
+              if (run.press && found !== -1) {
+                const [l, t, r, b] = run.press.bounds;
+                const point = decodePoint(found);
+                if (point._tag === "None")
+                  return yield* new ComputerUseError({
+                    code: "invalid-action",
+                    message: "No unique label. No input sent.",
+                  });
+                const [x, y] = point.value;
+                if (x < l || x >= r || y < t || y >= b) return yield* malformed();
+                batch = { captureId: run.captureId, steps: [{ type: "click", x, y }] };
+                break;
+              }
+              if (found !== -1) {
+                if (
+                  typeof found !== "number" ||
+                  !Number.isInteger(found) ||
+                  found < 0 ||
+                  found >= regions.length
+                )
+                  return yield* new ComputerUseError({
+                    code: "invalid-action",
+                    message: "Ambiguous watch result. No input sent.",
+                  });
+                const step = run.steps[found];
+
+                reaction = found;
+                batch = { captureId: run.captureId, steps: step ? [step] : [] };
+                break;
+              }
+              yield* Effect.sleep(Duration.millis(40));
+            }
+          }
+          const shot = yield* executor.request({
+            op: "run",
+            sessionToken: held.sessionToken,
+            run: batch,
+          });
+          const frame = yield* decodePng(shot).pipe(Effect.mapError(malformed));
+          const result = yield* observe(held, shot, frame);
+          return reaction === undefined ? result : { ...result, reaction };
+        }),
+      );
+    }),
     available: executor.available,
     status,
     // A new viewer asks the desktop first: permissions change in System Settings without an event.
@@ -375,24 +526,7 @@ export const make = Effect.gen(function* () {
               frame = yield* decodePng(shot).pipe(Effect.mapError(malformed));
             }
           }
-          const geometry = yield* decodeGeometry(shot).pipe(Effect.mapError(malformed));
-          const { data, unchanged, ...voice } = frame;
-          const displays = yield* executor
-            .request({ op: "displays", sessionToken: held.sessionToken })
-            .pipe(
-              Effect.flatMap((value) => decodeDisplays(value).pipe(Effect.mapError(malformed))),
-            );
-          const context = yield* executor
-            .request({ op: "context", sessionToken: held.sessionToken })
-            .pipe(Effect.flatMap((value) => decodeContext(value).pipe(Effect.mapError(malformed))));
-          return {
-            geometry,
-            png: data,
-            ...voice,
-            displays,
-            context,
-            ...(unchanged ? { unchanged: true } : {}),
-          };
+          return yield* observe(held, shot, frame);
         }),
       );
     }),
@@ -411,11 +545,8 @@ export const make = Effect.gen(function* () {
       yield* requireGrant(caller);
     }),
     release: Effect.fn("ComputerUseService.release")(function* (caller) {
-      const held = yield* requireGrant(caller);
-      yield* grants.withPermits(1)(
-        executor
-          .request({ op: "stop", sessionToken: held.sessionToken })
-          .pipe(Effect.ensuring(dropGrant(held))),
+      yield* inSession(caller, (held) =>
+        executor.request({ op: "pause", sessionToken: held.sessionToken }),
       );
       yield* status;
     }),

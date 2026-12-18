@@ -1766,7 +1766,7 @@ function codexThreadRuntimeParams(input: {
               ? {
                   command: server.command,
                   args: [...server.args],
-                  env: { ...server.env },
+                  env: { ...server.env, [PortScanner.MCP_SERVER_ENV]: "1" },
                   cwd: server.cwd,
                 }
               : { url: server.url, http_headers: { ...server.headers } }),
@@ -1783,9 +1783,9 @@ function codexThreadRuntimeParams(input: {
             [`shell_environment_policy.set.${PortScanner.AGENT_THREAD_ENV}`]: input.threadId,
             // Codex starts the user's stdio MCP servers per thread, outside the shell policy.
             ...Object.fromEntries(
-              (input.stdioMcpServers ?? []).map((name) => [
-                `mcp_servers.${name}.env.${PortScanner.AGENT_THREAD_ENV}`,
-                input.threadId,
+              (input.stdioMcpServers ?? []).flatMap((name) => [
+                [`mcp_servers.${name}.env.${PortScanner.AGENT_THREAD_ENV}`, input.threadId],
+                [`mcp_servers.${name}.env.${PortScanner.MCP_SERVER_ENV}`, "1"],
               ]),
             ),
           }),

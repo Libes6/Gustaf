@@ -2788,6 +2788,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             mcp_optional_startup_grace_ms: 10_000,
             "features.concurrent_reasoning_summaries": true,
             "shell_environment_policy.set.T3CODE_THREAD_ID": `thread-${scenario}`,
+            "mcp_servers.envprobe.env.T3CODE_MCP_SERVER": "1",
             "mcp_servers.envprobe.env.T3CODE_THREAD_ID": `thread-${scenario}`,
             "mcp_servers.t3-code": {
               url: "http://127.0.0.1:43123/mcp",
@@ -3037,7 +3038,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             ['mcp_servers."blender"']: {
               command: "uvx",
               args: ["blender-mcp"],
-              env: { TOKEN: "stdio-secret" },
+              env: { TOKEN: "stdio-secret", T3CODE_MCP_SERVER: "1" },
               cwd: "/workspace",
             },
             "mcp_servers.t3-code": {

@@ -40,8 +40,9 @@ with a Swift helper ([`native/computer-use`](../../native/computer-use)); the wi
 - Stopping bumps an epoch at once, then takes the OS-call lock to release held buttons and keys.
   Each event checks the epoch while holding that lock, so nothing posts after a stop and the step
   already posting is the last one.
-- A session that cannot register ⌃⌥⌘⎋ does not start. The menu-bar item is text only; there is
-  no screen overlay, which would land in screenshots and under the agent's clicks.
+- A session that cannot register ⌃⌥⌘⎋ does not start. The preview is excluded from agent
+  captures and moves away from input. The agent can pause observation while retaining the
+  owner lock. Only a fresh screenshot resumes actions. User Stop still revokes the grant.
 - Turning the feature on shows a native dialog on the Mac whose default button refuses. A remote
   client can ask; only a person at the Mac can agree. The switch persists in the desktop
   settings, a session never survives a quit.
@@ -74,3 +75,7 @@ Agents address points in pixels of a screenshot by its `captureId`. The executor
 global display points, so Retina scale, displays left of or above the main one, and downscaled
 images need no handling elsewhere. If the display changed since the capture, the action is
 refused and the agent takes a new screenshot.
+
+For local visual inference, the server can use an OpenAI-compatible chat completions endpoint on the absolute Unix socket path in `GUSTAF_COMPUTER_SOCKET`. Keep the socket in a private directory. On macOS the desktop can instead launch a trusted, separately installed model from `~/Library/Application Support/Gustaf/pilot` or an absolute `GUSTAF_LOCAL_PILOT_DIR` override. It must contain `llama-b13358/llama-server` with its libraries, `Qwen3-VL-2B-Instruct-Q8_0.gguf` and `mmproj-Qwen3-VL-2B-Instruct-Q8_0.gguf`. The application does not download these files. Keep the model directory outside agent workspaces.
+
+Live decisions are tied to the pixels of a single region. Hash and encode the same retained video buffer, then compare the current region with that hash after inference. Dropping a stale decision is preferable to applying it to the next view. The executor still checks the thread grant, focus and capture geometry.

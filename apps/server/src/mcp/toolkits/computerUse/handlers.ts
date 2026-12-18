@@ -1,6 +1,12 @@
 import { type ComputerUseAction, OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
+import {
+  followLive,
+  followObjective,
+  followGoal,
+  pilotSocket,
+} from "../../../computerUse/LocalPilot.ts";
 import * as ComputerUseService from "../../../computerUse/ComputerUseService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -44,7 +50,83 @@ const act = Effect.fn("ComputerUseToolkit.act")(function* (action: ComputerUseAc
   return { done: true };
 });
 
+function frame(shot: ComputerUseService.ComputerUseScreenshot) {
+  return {
+    ...(pilotSocket() ? { localPilot: true } : {}),
+    ...(shot.timing ? { timing: shot.timing } : {}),
+    ...(shot.reaction === undefined ? {} : { reaction: shot.reaction }),
+    captureId: shot.geometry.captureId,
+    displayId: shot.geometry.displayId,
+    displays: shot.displays.map(({ id, name, main }) => ({ id, name, main })),
+    screen: shot.context.screen,
+    ...(shot.voiceState === undefined ? {} : { voiceState: shot.voiceState }),
+    ...(shot.transcript === undefined ? {} : { transcript: shot.transcript }),
+    ...(shot.context.app === undefined ? {} : { app: shot.context.app.name }),
+    ...(shot.context.windowTitle === undefined ? {} : { windowTitle: shot.context.windowTitle }),
+    ...(shot.unchanged
+      ? { unchanged: true }
+      : {
+          screenshot: {
+            mimeType: "image/png" as const,
+            data: shot.png,
+            width: shot.geometry.width,
+            height: shot.geometry.height,
+          },
+        }),
+  };
+}
 const handlers = {
+  computer_run: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const service = yield* ComputerUseService.ComputerUseService;
+      const agent = yield* caller;
+      const { liveTask, objective, goal, ...batch } = input;
+      if (liveTask) {
+        const socket = pilotSocket();
+        if (!socket || objective || goal || batch.react || batch.steps.length)
+          return yield* invalid("Use liveTask alone with empty steps and local pilot enabled.");
+        const initial = yield* service.run(agent, batch);
+        const { shot, ...pilot } = yield* followLive(
+          socket,
+          liveTask,
+          initial,
+          (run) => service.run(agent, run),
+          (id, scan) => service.visible(agent, id, scan),
+        );
+        return { ...frame(shot), pilot };
+      }
+      if (objective && (goal || batch.steps.length || batch.react))
+        return yield* invalid("Use objective alone with empty steps.");
+      if (goal && batch.react) return yield* invalid("Choose react or goal.");
+      const socket = pilotSocket();
+      if (!objective && !goal && !batch.react && !batch.steps.length)
+        return yield* invalid("Provide steps or a local goal.");
+      if (goal?.some((target) => target.action !== "press") && !socket)
+        return yield* invalid("Local pilot unavailable. No actions ran.");
+      const shot = yield* service.run(agent, batch);
+      if (objective) {
+        const {
+          shot: last,
+          status,
+          actions,
+        } = yield* followObjective(
+          socket,
+          objective,
+          shot,
+          (run) => service.run(agent, run),
+          (id, scan) => service.visible(agent, id, scan),
+        );
+        return { ...frame(last), pilot: { status, actions } };
+      }
+      if (!goal) return frame(shot);
+      const {
+        shot: last,
+        status,
+        actions,
+      } = yield* followGoal(socket ?? "", goal, shot, (run) => service.run(agent, run));
+      return { ...frame(last), pilot: { status, actions } };
+    }),
+  ),
   computer_screenshot: McpToolAccess.readsAsCaller((input) =>
     Effect.gen(function* () {
       const service = yield* ComputerUseService.ComputerUseService;
@@ -57,28 +139,7 @@ const handlers = {
           screenshot: { mimeType: "image/png" as const, data: challenge, width: 320, height: 100 },
         };
       const shot = yield* service.screenshot(agent, input ?? {});
-      return {
-        captureId: shot.geometry.captureId,
-        displayId: shot.geometry.displayId,
-        displays: shot.displays.map(({ id, name, main }) => ({ id, name, main })),
-        screen: shot.context.screen,
-        ...(shot.voiceState === undefined ? {} : { voiceState: shot.voiceState }),
-        ...(shot.transcript === undefined ? {} : { transcript: shot.transcript }),
-        ...(shot.context.app === undefined ? {} : { app: shot.context.app.name }),
-        ...(shot.context.windowTitle === undefined
-          ? {}
-          : { windowTitle: shot.context.windowTitle }),
-        ...(shot.unchanged
-          ? { unchanged: true }
-          : {
-              screenshot: {
-                mimeType: "image/png" as const,
-                data: shot.png,
-                width: shot.geometry.width,
-                height: shot.geometry.height,
-              },
-            }),
-      };
+      return frame(shot);
     }),
   ),
   computer_mouse: McpToolAccess.actsAsCaller((input) =>
@@ -141,10 +202,11 @@ const handlers = {
   ),
 } satisfies McpToolAccess.Handlers<typeof ComputerUseToolkit.tools>;
 
-const { computer_screenshot, ...standardHandlers } = handlers;
+const { computer_screenshot, computer_run, ...standardHandlers } = handlers;
 
 export const layerStandard = McpToolAccess.toLayer(ComputerStandardToolkit, standardHandlers);
 
 export const layerScreenshot = McpToolAccess.toLayer(ComputerScreenshotToolkit, {
   computer_screenshot,
+  computer_run,
 });

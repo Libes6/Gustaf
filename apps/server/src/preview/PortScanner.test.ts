@@ -1172,12 +1172,20 @@ effectIt.effect.each(["linux", "darwin"] as const)(
     const agentThread = ThreadId.make("thread-agent");
     const otherThread = ThreadId.make("thread-other");
     const terminalThread = ThreadId.make("thread-terminal");
+    const mcpThread = ThreadId.make("thread-mcp");
+    const maestroThread = ThreadId.make("thread-maestro");
     let reused = false;
     const layer = layerScanner.pipe(
       Layer.provide(
         Layer.mergeAll(
           FileSystem.layerNoop({
             readFileString: (path) => {
+              if (path === "/proc/4500/environ")
+                return Effect.succeed(`T3CODE_MCP_SERVER=1\0T3CODE_THREAD_ID=${mcpThread}\0`);
+              if (path === "/proc/4600/environ")
+                return Effect.succeed(`T3CODE_THREAD_ID=${maestroThread}\0`);
+              if (path === "/proc/4600/cmdline")
+                return Effect.succeed("java\0maestro.cli.AppKt\0mcp\0");
               if (path === "/proc/4242/environ") {
                 return Effect.succeed(
                   reused ? "PATH=/usr/bin\0" : `${PortScanner.AGENT_THREAD_ENV}=${agentThread}\0`,
@@ -1208,7 +1216,9 @@ effectIt.effect.each(["linux", "darwin"] as const)(
                   processOutput(
                     "p4242\ncnode\nn127.0.0.1:43130\n" +
                       "p4300\ncclaude\nn127.0.0.1:43131\n" +
-                      "p4400\ncvite\nn127.0.0.1:43132\n",
+                      "p4400\ncvite\nn127.0.0.1:43132\n" +
+                      "p4500\ncnode\nn127.0.0.1:43133\n" +
+                      "p4600\ncjava\nn127.0.0.1:9999\n",
                   ),
                 );
               }
@@ -1216,7 +1226,9 @@ effectIt.effect.each(["linux", "darwin"] as const)(
                 processOutput(
                   `  4242 1 node dev.js ${reused ? "PATH=/usr/bin" : `${PortScanner.AGENT_THREAD_ENV}=${agentThread}`}\n` +
                     `  4300 ${process.pid} claude ${PortScanner.AGENT_THREAD_ENV}=${otherThread}\n` +
-                    `  4400 4399 vite ${PortScanner.AGENT_THREAD_ENV}=${terminalThread}\n`,
+                    `  4400 4399 vite ${PortScanner.AGENT_THREAD_ENV}=${terminalThread}\n` +
+                    `  4500 99 node tool.js T3CODE_MCP_SERVER=1 T3CODE_THREAD_ID=${mcpThread}\n` +
+                    `  4600 99 java maestro.cli.AppKt mcp T3CODE_THREAD_ID=${maestroThread}\n`,
                 ),
               );
             },
@@ -1240,6 +1252,8 @@ effectIt.effect.each(["linux", "darwin"] as const)(
       expect(yield* scanner.hasAgentServerForThreads(new Set([otherThread]))).toBe(false);
       expect(yield* scanner.hasAgentServerForThreads(new Set([terminalThread]))).toBe(false);
 
+      expect(yield* scanner.hasAgentServerForThreads(new Set([mcpThread]))).toBe(false);
+      expect(yield* scanner.hasAgentServerForThreads(new Set([maestroThread]))).toBe(false);
       // Without a retained client, a reused PID must be re-read instead of matching the old thread.
       reused = true;
       expect(yield* scanner.hasAgentServerForThreads(new Set([agentThread]))).toBe(false);

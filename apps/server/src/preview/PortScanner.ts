@@ -82,6 +82,10 @@ export class PortDiscovery extends Context.Service<
  * server stays attributed after its launching shell exits or the agent settles.
  */
 export const AGENT_THREAD_ENV = "T3CODE_THREAD_ID";
+export const MCP_SERVER_ENV = "T3CODE_MCP_SERVER";
+const MCP_SERVER_ASSIGNMENT = new RegExp(`(?:^|\\s)${MCP_SERVER_ENV}=1(?:\\s|$)`);
+// Already-running Maestro servers and non-Codex clients do not carry our marker.
+const MAESTRO_MCP = /(?:^|[\s\0])maestro\.cli\.AppKt[\s\0]+mcp(?:[\s\0]|$)/;
 
 export interface AgentCommandStopWatcher {
   /** The variable the CLI sets on each command it starts, naming that command. */
@@ -399,6 +403,7 @@ const parseProcEnvironThread = (raw: string): ThreadId | null => {
 interface AgentListener {
   readonly threadId: ThreadId;
   readonly isAgentCli: boolean;
+  readonly isMcp: boolean;
 }
 
 /** Reads the parent pid from `/proc/<pid>/stat`, whose command field can hold spaces. */
@@ -428,7 +433,11 @@ const parsePsEnvironmentThreads = (
     threads.set(
       Number(match[1]),
       value && !DEVTOOLS_PORT_ARGUMENT.test(match[3]!)
-        ? { threadId: ThreadId.make(value), isAgentCli: Number(match[2]) === serverPid }
+        ? {
+            threadId: ThreadId.make(value),
+            isAgentCli: Number(match[2]) === serverPid,
+            isMcp: MCP_SERVER_ASSIGNMENT.test(match[3]!) || MAESTRO_MCP.test(match[3]!),
+          }
         : null,
     );
   }
@@ -578,21 +587,28 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
     const cached = yield* Ref.get(agentThreadsRef);
     const unread = pids.filter((pid) => !cached.has(pid));
     const readProcListener = Effect.fnUntraced(function* (pid: number) {
-      const threadId = yield* fileSystem.readFileString(`/proc/${pid}/environ`).pipe(
-        Effect.map(parseProcEnvironThread),
-        Effect.orElseSucceed(() => null),
-      );
+      const env = yield* fileSystem
+        .readFileString(`/proc/${pid}/environ`)
+        .pipe(Effect.orElseSucceed(() => null));
+      if (env === null) return [pid, null] as const;
+      const threadId = parseProcEnvironThread(env);
       if (threadId === null) return [pid, null] as const;
-      const isDevTools = yield* fileSystem.readFileString(`/proc/${pid}/cmdline`).pipe(
-        Effect.map((cmdline) => DEVTOOLS_PORT_ARGUMENT.test(cmdline)),
-        Effect.orElseSucceed(() => false),
-      );
-      if (isDevTools) return [pid, null] as const;
+      const cmdline = yield* fileSystem
+        .readFileString(`/proc/${pid}/cmdline`)
+        .pipe(Effect.orElseSucceed(() => ""));
+      if (DEVTOOLS_PORT_ARGUMENT.test(cmdline)) return [pid, null] as const;
       const parent = yield* fileSystem.readFileString(`/proc/${pid}/stat`).pipe(
         Effect.map(parseProcStatParent),
         Effect.orElseSucceed(() => null),
       );
-      return [pid, { threadId, isAgentCli: parent === process.pid }] as const;
+      return [
+        pid,
+        {
+          threadId,
+          isAgentCli: parent === process.pid,
+          isMcp: env.split("\0").includes(`${MCP_SERVER_ENV}=1`) || MAESTRO_MCP.test(cmdline),
+        },
+      ] as const;
     });
     const read: ReadonlyMap<number, AgentListener | null> =
       unread.length === 0
@@ -625,13 +641,15 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
   const withAgentOwners = Effect.fn("PortDiscovery.withAgentOwners")(function* (
     terminalOwners: ReadonlyMap<number, ServerOwner>,
     pids: ReadonlyArray<number>,
+    idleProbe = false,
   ) {
     // Runs only once a listener snapshot exists, so a failed read leaves the scan pending.
     agentScanPending = false;
     const threads = yield* readAgentThreads(pids.filter((pid) => !terminalOwners.has(pid)));
     const owners = new Map(terminalOwners);
     for (const [pid, listener] of threads) {
-      if (listener !== null && !listener.isAgentCli) {
+      // Keep previews attributed, but a tool's own listener must not keep the tool alive.
+      if (listener !== null && !listener.isAgentCli && !(idleProbe && listener.isMcp)) {
         owners.set(pid, { terminal: null, agent: { threadId: listener.threadId } });
       }
     }
@@ -1021,7 +1039,7 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
         const listeners =
           hostPlatform === "win32"
             ? ((yield* scanWindowsListeners(terminalOwners)) ?? [])
-            : yield* scanUnixListeners((pids) => withAgentOwners(terminalOwners, pids));
+            : yield* scanUnixListeners((pids) => withAgentOwners(terminalOwners, pids, true));
         return listeners.some(
           (server) =>
             server.terminal === null &&

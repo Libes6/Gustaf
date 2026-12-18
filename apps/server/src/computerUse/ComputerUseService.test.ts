@@ -49,6 +49,7 @@ const makeFakeDesktop = Effect.gen(function* () {
   let endedOnMac = false;
   let gone = false;
   let started = 0;
+  const matches: Array<number | readonly [number, number] | { visible: number[] }> = [];
 
   const statusNow = (): ComputerUseStatus => ({
     availability: session === undefined ? "ready" : "active",
@@ -78,6 +79,9 @@ const makeFakeDesktop = Effect.gen(function* () {
         case "set-enabled":
         case "open-permission-settings":
           return Effect.succeed(statusNow());
+        case "pause":
+        case "sense":
+        case "run":
         case "vision":
         case "displays":
         case "context":
@@ -98,8 +102,9 @@ const makeFakeDesktop = Effect.gen(function* () {
               },
             ]);
           }
+          if (request.op === "sense") return Effect.succeed(matches.shift() ?? -1);
           if (request.op === "context") return Effect.succeed({ screen: "available" });
-          if (request.op === "screenshot") {
+          if (request.op === "screenshot" || request.op === "run") {
             return Effect.succeed({
               captureId: "c1",
               displayId: 2,
@@ -108,7 +113,7 @@ const makeFakeDesktop = Effect.gen(function* () {
               width: 1280,
               height: 720,
               mimeType: "image/png",
-              ...(request.sinceCaptureId === "c1"
+              ...(request.op === "screenshot" && request.sinceCaptureId === "c1"
                 ? { unchanged: true, data: "" }
                 : { data: "iVBORw0KGgo=" }),
             });
@@ -125,6 +130,7 @@ const makeFakeDesktop = Effect.gen(function* () {
       subscribe: PubSub.subscribe(events),
     }),
     sent,
+    matches,
     acted: () => sent.filter((request) => request.op === "act" || request.op === "screenshot"),
     stopReceived,
     statusAskedAfterEnd,
@@ -197,6 +203,90 @@ const failureCode = <A, R>(effect: Effect.Effect<A, ComputerUseError, R>) =>
   Effect.flip(effect).pipe(Effect.map((error) => error.code));
 
 describe("ComputerUseService", () => {
+  it.effect("selects only the matching local response, fails closed on ambiguity and timeout", () =>
+    Effect.gen(function* () {
+      const { service, desktop } = yield* harness();
+      yield* service.allowThread(threadA);
+      yield* service.verifyVision(callerA);
+      yield* service.verifyVision(callerA, "54789");
+      const run = {
+        captureId: "c1",
+        steps: [
+          { type: "click", x: 20, y: 50 },
+          { type: "ellipse", x: 90, y: 90, toX: 150, toY: 150 },
+        ],
+        react: {
+          regions: [
+            { match: "cross", bounds: [0, 0, 60, 60] },
+            { match: "cross", bounds: [60, 0, 120, 60] },
+          ],
+          timeoutMs: 500,
+        },
+      } as const;
+      desktop.matches.push(-1, 1);
+      const pending = yield* service.run(callerA, run).pipe(Effect.forkChild);
+      yield* TestClock.adjust("100 millis");
+      expect((yield* Fiber.join(pending)).reaction).toBe(1);
+      desktop.matches.push(-2);
+      expect(yield* failureCode(service.run(callerA, run))).toBe("invalid-action");
+      const timed = yield* failureCode(service.run(callerA, run)).pipe(Effect.forkChild);
+      yield* TestClock.adjust("1 second");
+      expect(yield* Fiber.join(timed)).toBe("failed");
+      expect(
+        yield* failureCode(
+          service.run(callerA, {
+            ...run,
+            steps: [{ type: "key", keys: ["cmd", "q"] }, run.steps[1]],
+          }),
+        ),
+      ).toBe("invalid-action");
+      expect(desktop.sent.filter((msg) => msg.op === "run").map((msg) => msg.run)).toEqual([
+        { captureId: "c1", steps: [run.steps[1]] },
+      ]);
+    }),
+  );
+  it.effect("clicks only a unique label in bounds and observes a change without input", () =>
+    Effect.gen(function* () {
+      const { service, desktop } = yield* harness();
+      yield* service.allowThread(threadA);
+      yield* service.verifyVision(callerA);
+      yield* service.verifyVision(callerA, "54789");
+      const press = {
+        captureId: "c1",
+        steps: [],
+        press: { label: "Continue", bounds: [40, 240, 650, 400] },
+      } as const;
+      desktop.matches.push({ visible: [1] });
+      expect(
+        yield* service.visible(callerA, "c1", {
+          labels: ["Done", "Continue"],
+          bounds: press.press.bounds,
+        }),
+      ).toEqual({ visible: [1] });
+      desktop.matches.push([218, 328], [656, 328], -2, 0);
+      yield* service.run(callerA, press);
+      expect(yield* failureCode(service.run(callerA, press))).toBe("failed");
+      expect(yield* failureCode(service.run(callerA, press))).toBe("invalid-action");
+      const react = {
+        regions: [{ match: "changed", bounds: [100, 100, 350, 350] }],
+        timeoutMs: 1000,
+      } as const;
+      expect(
+        yield* failureCode(
+          service.run(callerA, {
+            captureId: "c1",
+            steps: [{ type: "click", x: 150, y: 220 }],
+            react,
+          }),
+        ),
+      ).toBe("invalid-action");
+      expect((yield* service.run(callerA, { captureId: "c1", steps: [], react })).reaction).toBe(0);
+      expect(desktop.sent.filter((msg) => msg.op === "run").map((msg) => msg.run.steps)).toEqual([
+        [{ type: "click", x: 218, y: 328 }],
+        [],
+      ]);
+    }),
+  );
   it.effect("bounds local retries and sends compact dimensions to the Mac", () =>
     Effect.gen(function* () {
       const { service, desktop } = yield* harness();
@@ -295,16 +385,21 @@ describe("ComputerUseService", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("the agent's own stop gives the Mac back with its session token", () =>
+  it.effect("agent pause keeps only the approved thread until the user stops", () =>
     Effect.gen(function* () {
       const { service, desktop } = yield* harness();
       yield* service.allowThread(threadA);
+      const run = { captureId: "c1", steps: [{ type: "click", x: 2, y: 4 }] } as const;
+      expect(yield* failureCode(service.run(callerA, run))).toBe("provider-unsupported");
+      yield* service.verifyVision(callerA);
+      yield* service.verifyVision(callerA, "54789");
+      expect((yield* service.run(callerA, run)).geometry.captureId).toBe("c1");
       expect(yield* failureCode(service.release(callerB))).toBe("not-allowed");
       yield* service.release(callerA);
-      expect(desktop.sent.filter((request) => request.op === "stop")).toEqual([
-        { op: "stop", sessionToken: "session-1" },
-      ]);
-      expect(yield* failureCode(service.act(callerA, click))).toBe("not-allowed");
+      expect(desktop.sent).toContainEqual({ op: "pause", sessionToken: "session-1" });
+      expect((yield* service.screenshot(callerA, {})).geometry.captureId).toBe("c1");
+      yield* service.stop;
+      expect(yield* failureCode(service.run(callerA, run))).toBe("not-allowed");
     }).pipe(Effect.scoped),
   );
 

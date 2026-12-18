@@ -80,6 +80,16 @@ const makeLayer = (actions: Array<ComputerUseAction>) =>
     Layer.provideMerge(
       Layer.mock(ComputerUseService.ComputerUseService)({
         available: true,
+        run: (_caller, batch) =>
+          Effect.succeed({
+            ...(batch.react
+              ? { reaction: 0, timing: { frameToMatchMs: 10, matchToInputMs: 23 } }
+              : {}),
+            geometry,
+            png: "iVBORw0KGgo=",
+            displays: [],
+            context: { screen: "available" as const },
+          }),
         verifyVision: (caller, code) =>
           Effect.succeed(
             caller.providerInstanceId === cursor && !code ? "iVBORw0KGgo=" : undefined,
@@ -131,6 +141,29 @@ const call = (
 it.effect("returns the screen as image content and turns tool calls into actions", () => {
   const actions: Array<ComputerUseAction> = [];
   return Effect.gen(function* () {
+    expect((yield* call("computer_run", { captureId: "c7", steps: [] })).isError).toBe(true);
+    const reactive = yield* call("computer_run", {
+      captureId: "c7",
+      steps: [{ type: "click", x: 200, y: 200 }],
+      react: { regions: [{ match: "cross", bounds: [0, 0, 70, 70] }], timeoutMs: 500 },
+    });
+    expect(reactive.structuredContent).toMatchObject({
+      reaction: 0,
+      timing: { frameToMatchMs: 10, matchToInputMs: 23 },
+    });
+    const ovals = yield* call("computer_run", {
+      captureId: "c7",
+      steps: [
+        { type: "ellipse", x: 10, y: 10, toX: 110, toY: 110 },
+        { type: "ellipse", x: 310, y: 310, toX: 410, toY: 410 },
+      ],
+    });
+    expect(ovals.content.map((e) => e.type)).toEqual(["text", "image"]);
+    const run = yield* call("computer_run", {
+      captureId: "c7",
+      steps: [{ type: "drag", x: 0, y: 1, toX: 100, toY: 1 }],
+    });
+    expect(run.content.map((e) => e.type)).toEqual(["text", "image"]);
     const shot = yield* call("computer_screenshot", {});
     expect(shot.isError).toBe(false);
     expect(shot.content.map((entry) => entry.type)).toEqual(["text", "image"]);

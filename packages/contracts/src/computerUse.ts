@@ -114,6 +114,11 @@ export const ComputerUseCaptureGeometry = Schema.Struct({
 export type ComputerUseCaptureGeometry = typeof ComputerUseCaptureGeometry.Type;
 
 /** As the executor sends it: the PNG inline, base64. Never log `data`. */
+export const ComputerUseTiming = Schema.Struct({
+  frameToMatchMs: Schema.Finite,
+  matchToInputMs: Schema.optionalKey(Schema.Finite),
+});
+export type ComputerUseTiming = typeof ComputerUseTiming.Type;
 export const ComputerUseVoice = Schema.Struct({
   voiceState: Schema.optionalKey(Schema.String),
   transcript: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(4000))),
@@ -122,6 +127,7 @@ export type ComputerUseVoice = typeof ComputerUseVoice.Type;
 
 export const ComputerUseExecutorScreenshot = Schema.Struct({
   ...ComputerUseVoice.fields,
+  timing: Schema.optionalKey(ComputerUseTiming),
   ...ComputerUseCaptureGeometry.fields,
   unchanged: Schema.optional(Schema.Boolean),
   mimeType: Schema.Literal("image/png"),
@@ -155,6 +161,11 @@ export const ComputerUseAction = Schema.Union([
     at: ComputerUseImagePoint,
     button: Schema.optional(ComputerUseButton),
     count: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3 }))),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("ellipse"),
+    from: ComputerUseImagePoint,
+    to: ComputerUseImagePoint,
   }),
   Schema.Struct({
     type: Schema.Literal("drag"),
@@ -218,6 +229,90 @@ export class ComputerUseError extends Schema.TaggedError<ComputerUseError>()("Co
 }) {}
 
 /** Requests the server sends. Each line also carries `id`. */
+const Point = Schema.Struct({ x: Schema.Finite, y: Schema.Finite });
+export const ComputerUseRegions = Schema.Array(
+  Schema.Struct({
+    bounds: Schema.Tuple([NonNegativeInt, NonNegativeInt, NonNegativeInt, NonNegativeInt]),
+    match: Schema.Literals(["cross", "dark", "light", "changed"]),
+  }),
+).check(Schema.isMinLength(1), Schema.isMaxLength(12));
+export type ComputerUseRegions = typeof ComputerUseRegions.Type;
+export const ComputerUseLabel = Schema.Struct({
+  requireButton: Schema.optional(Schema.Boolean),
+  bounds: Schema.Tuple([NonNegativeInt, NonNegativeInt, NonNegativeInt, NonNegativeInt]),
+  label: TrimmedNonEmptyString.check(Schema.isMaxLength(120)),
+});
+export type ComputerUseLabel = typeof ComputerUseLabel.Type;
+export const ComputerUseScan = Schema.Union([
+  Schema.Struct({
+    visual: Schema.Literal(true),
+    bounds: ComputerUseLabel.fields.bounds,
+    previous: Schema.optional(Schema.String),
+    verify: Schema.Boolean,
+  }),
+  Schema.Struct({
+    discover: Schema.optional(Schema.Boolean),
+    bounds: ComputerUseLabel.fields.bounds,
+    labels: Schema.Array(ComputerUseLabel.fields.label).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(12),
+    ),
+  }),
+]);
+export type ComputerUseScan = typeof ComputerUseScan.Type;
+export const ComputerUseVisible = Schema.Struct({
+  digest: Schema.optional(Schema.String),
+  png: Schema.optional(Schema.String.check(Schema.isMaxLength(12000000))),
+  buttons: Schema.optional(
+    Schema.Array(ComputerUseLabel.fields.label).check(Schema.isMaxLength(64)),
+  ),
+  window: Schema.optional(Schema.String),
+  visible: Schema.Array(NonNegativeInt).check(Schema.isMaxLength(12)),
+});
+export type ComputerUseVisible = typeof ComputerUseVisible.Type;
+export const ComputerUseSenseRegions = Schema.Union([
+  ComputerUseRegions,
+  Schema.Tuple([ComputerUseLabel]),
+  Schema.Tuple([ComputerUseScan]),
+]);
+export type ComputerUseSenseRegions = typeof ComputerUseSenseRegions.Type;
+export const ComputerUseWatch = Schema.Struct({
+  regions: ComputerUseRegions,
+  timeoutMs: Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 20000 })),
+});
+export const ComputerUseRun = Schema.Struct({
+  react: Schema.optional(ComputerUseWatch),
+  captureId: TrimmedNonEmptyString,
+  steps: Schema.Array(
+    Schema.Union([
+      Schema.Struct({ type: Schema.Literal("click"), ...Point.fields }),
+      Schema.Struct({
+        type: Schema.Literal("ellipse"),
+        ...Point.fields,
+        toX: Schema.Finite,
+        toY: Schema.Finite,
+      }),
+      Schema.Struct({
+        type: Schema.Literal("drag"),
+        ...Point.fields,
+        toX: Schema.Finite,
+        toY: Schema.Finite,
+      }),
+      Schema.Struct({
+        type: Schema.Literal("key"),
+        keys: Schema.Array(TrimmedNonEmptyString).check(
+          Schema.isMinLength(1),
+          Schema.isMaxLength(6),
+        ),
+      }),
+      Schema.Struct({
+        type: Schema.Literal("type"),
+        text: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
+      }),
+    ]),
+  ).check(Schema.isMaxLength(12)),
+});
+export type ComputerUseRun = typeof ComputerUseRun.Type;
 export const ComputerUseExecutorRequest = Schema.Union([
   Schema.Struct({ op: Schema.Literal("status") }),
   /** Turning on shows a native dialog on the Mac; only a person there can answer it. */
@@ -229,6 +324,15 @@ export const ComputerUseExecutorRequest = Schema.Union([
   Schema.Struct({ op: Schema.Literal("start"), owner: ComputerUseOwner }),
   /** Without a session token, stops whatever session runs: stopping is always allowed. */
   Schema.Struct({ op: Schema.Literal("stop"), sessionToken: Schema.optional(Schema.String) }),
+  Schema.Struct({ op: Schema.Literal("pause"), sessionToken: Schema.String }),
+  Schema.Struct({
+    op: Schema.Literal("sense"),
+    reset: Schema.Boolean,
+    sessionToken: Schema.String,
+    captureId: TrimmedNonEmptyString,
+    regions: ComputerUseSenseRegions,
+  }),
+  Schema.Struct({ op: Schema.Literal("run"), sessionToken: Schema.String, run: ComputerUseRun }),
   Schema.Struct({ op: Schema.Literal("vision"), sessionToken: Schema.String }),
   Schema.Struct({ op: Schema.Literal("displays"), sessionToken: Schema.String }),
   Schema.Struct({ op: Schema.Literal("context"), sessionToken: Schema.String }),

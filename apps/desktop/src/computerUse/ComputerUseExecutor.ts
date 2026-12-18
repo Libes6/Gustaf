@@ -127,6 +127,8 @@ interface Session {
   readonly connection: number;
   /** Holds the owner lock until closed. */
   readonly scope: Scope.Closeable;
+  paused?: boolean;
+  lastFocus?: ComputerUseBackend.ComputerUseProbe;
   readonly captures: (ComputerUseCaptureGeometry & { digest?: string })[];
   /** Pressed and not yet released, in press order. */
   readonly held: Held[];
@@ -501,6 +503,7 @@ const make = Effect.gen(function* () {
           );
         }
     }
+    return checked.probe;
   });
 
   const checkEpoch = (planned: number) =>
@@ -535,9 +538,15 @@ const make = Effect.gen(function* () {
     connection: number,
     token: string,
     options: ComputerUseScreenshotOptions,
+    expected?: ComputerUseBackend.ComputerUseProbe,
   ) {
     const planned = yield* sessionEpoch(connection, token);
-    yield* preflight(false);
+    const focus = yield* preflight(false);
+    if (
+      expected &&
+      (expected.app?.pid !== focus.app?.pid || expected.windowTitle !== focus.windowTitle)
+    )
+      return yield* stale();
     const { target, image, previous } = yield* withBackend(
       Effect.gen(function* () {
         yield* checkEpoch(planned);
@@ -550,6 +559,15 @@ const make = Effect.gen(function* () {
           return yield* error("invalid-action", "No such display. List the displays first.");
         }
         const { width, height } = captureSize(target, options.maxWidth, options.maxHeight);
+        if (session?.paused && session.token === token) {
+          yield* backend
+            .preview(() => {
+              if (session?.token === token) runFork(end("stopped-by-user"));
+            })
+            .pipe(Effect.mapError(fromBackend));
+          yield* checkEpoch(planned);
+          if (session) session.paused = false;
+        }
         const previous = session?.captures.find(
           (item) =>
             item.captureId === options.sinceCaptureId &&
@@ -567,7 +585,9 @@ const make = Effect.gen(function* () {
     );
     const current = session;
     if (epoch !== planned || current === undefined) return yield* cancelled();
+    current.lastFocus = focus;
     const voice = {
+      ...(image.timing ? { timing: image.timing } : {}),
       ...(image.voiceState === undefined ? {} : { voiceState: image.voiceState }),
       ...(image.transcript === undefined ? {} : { transcript: image.transcript }),
     };
@@ -600,12 +620,20 @@ const make = Effect.gen(function* () {
     connection: number,
     token: string,
     action: ComputerUseAction,
+    expected?: ComputerUseBackend.ComputerUseProbe,
   ) {
     yield* Effect.annotateCurrentSpan({ action: action.type });
     const planned = yield* sessionEpoch(connection, token);
-    yield* preflight(
+    if (session?.paused) return yield* stale();
+    const focus = yield* preflight(
       action.type === "type" || action.type === "key" || action.type === "background",
     );
+    if (
+      expected &&
+      (expected.app?.pid !== focus.app?.pid || expected.windowTitle !== focus.windowTitle)
+    )
+      return yield* stale();
+    if (session) delete session.lastFocus;
     if (action.type === "background") {
       if (SYSTEM_DIALOG_APPS.has(action.bundle)) {
         return yield* error("system-dialog", "System dialogs require the person at the Mac.");
@@ -702,6 +730,101 @@ const make = Effect.gen(function* () {
         return displays(connection, request.sessionToken);
       case "context":
         return context(connection, request.sessionToken);
+      case "pause":
+        return sessionEpoch(connection, request.sessionToken).pipe(
+          Effect.flatMap((planned) =>
+            withBackend(
+              Effect.gen(function* () {
+                yield* checkEpoch(planned);
+                if (session) {
+                  session.captures.length = 0;
+                  session.paused = true;
+                }
+                yield* backend.stopLive;
+                return null;
+              }),
+            ),
+          ),
+        );
+      case "sense":
+        return Effect.gen(function* () {
+          const planned = yield* sessionEpoch(connection, request.sessionToken);
+          const capture = session?.captures.at(-1);
+          const expected = session?.lastFocus;
+          if (
+            !capture ||
+            session?.paused ||
+            capture.captureId !== request.captureId ||
+            !expected?.app
+          )
+            return yield* stale();
+          const focus = yield* preflight(true);
+          if (expected.app.pid !== focus.app?.pid || expected.windowTitle !== focus.windowTitle)
+            return yield* stale();
+          if (
+            request.regions.some(
+              ({ bounds: [x, y, r, b] }) =>
+                r - x < 12 || b - y < 12 || r > capture.width || b > capture.height,
+            )
+          )
+            return yield* error(
+              "invalid-action",
+              "Watch regions must be at least 12 pixels wide and high and inside the screenshot.",
+            );
+          return yield* withBackend(
+            checkEpoch(planned).pipe(
+              Effect.andThen(
+                backend
+                  .sense(
+                    capture.displayId,
+                    capture.width,
+                    capture.height,
+                    request.regions,
+                    request.reset,
+                  )
+                  .pipe(Effect.mapError(fromBackend)),
+              ),
+            ),
+          );
+        });
+      case "run":
+        return Effect.gen(function* () {
+          if (request.run.react) return yield* stale();
+          const token = request.sessionToken;
+          const planned = yield* sessionEpoch(connection, token);
+          const capture = session?.captures.at(-1);
+          if (!capture || capture.captureId !== request.run.captureId) return yield* stale();
+          const point = (x: number, y: number) => ({ captureId: capture.captureId, x, y });
+          const actions = request.run.steps.map((s): ComputerUseAction => {
+            if (s.type === "click") return { type: "click", at: point(s.x, s.y) };
+            if (s.type === "drag" || s.type === "ellipse")
+              return { type: s.type, from: point(s.x, s.y), to: point(s.toX, s.toY) };
+            return s;
+          });
+          yield* Effect.try({
+            try: () => {
+              for (const a of actions) planInputs(a, (p) => toGlobal(capture, p.x, p.y));
+            },
+            catch: () => error("invalid-action", "Invalid sequence. No steps ran."),
+          });
+          const initial = session?.lastFocus;
+          if (!initial) return yield* stale();
+          for (const action of actions) {
+            yield* checkEpoch(planned);
+            yield* act(connection, token, action, initial);
+          }
+          return yield* screenshot(
+            connection,
+            token,
+            {
+              displayId: capture.displayId,
+              maxWidth: capture.width,
+              maxHeight: capture.height,
+              live: true,
+            },
+            actions.length === 0 ? initial : undefined,
+          );
+        });
       case "vision":
         return sessionEpoch(connection, request.sessionToken).pipe(
           Effect.flatMap((planned) =>
@@ -809,7 +932,17 @@ const make = Effect.gen(function* () {
 const identity = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect;
 const lineEncoder = new TextEncoder();
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
-const SESSION_OPS = new Set(["start", "displays", "context", "vision", "screenshot", "act"]);
+const SESSION_OPS = new Set([
+  "start",
+  "displays",
+  "context",
+  "vision",
+  "screenshot",
+  "act",
+  "run",
+  "sense",
+  "pause",
+]);
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 const decodeEnvelope = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.Number }));
 const decodeRequest = Schema.decodeUnknownOption(ComputerUseExecutorRequest);

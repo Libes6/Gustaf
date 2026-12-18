@@ -1,5 +1,7 @@
 import {
   ComputerUseVoice,
+  ComputerUseTiming,
+  ComputerUseRun,
   ComputerUseBackground,
   ComputerUseError,
   OrchestratorMcpFailure,
@@ -7,6 +9,12 @@ import {
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
+import {
+  LiveTask,
+  LiveMetrics,
+  PilotGoal,
+  PilotObjective,
+} from "../../../computerUse/LocalPilot.ts";
 import * as ComputerUseService from "../../../computerUse/ComputerUseService.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -31,10 +39,40 @@ const computerTool = <T extends Tool.Any>(tool: T, title: string, readonly: bool
     .annotate(Tool.OpenWorld, true)
     .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWithoutComputerUse) as T;
 
+const Frame = Schema.Struct({
+  reaction: Schema.optional(Schema.Int),
+  localPilot: Schema.optional(Schema.Boolean),
+  pilot: Schema.optional(
+    Schema.Struct({
+      status: Schema.String,
+      actions: Schema.Int,
+      metrics: Schema.optional(LiveMetrics),
+    }),
+  ),
+  captureId: Schema.String,
+  displayId: Schema.Int,
+  displays: Schema.Array(
+    Schema.Struct({ id: Schema.Int, name: Schema.String, main: Schema.Boolean }),
+  ),
+  screen: Schema.String,
+  app: Schema.optional(Schema.String),
+  windowTitle: Schema.optional(Schema.String),
+  ...ComputerUseVoice.fields,
+  timing: Schema.optional(ComputerUseTiming),
+  unchanged: Schema.optional(Schema.Boolean),
+  screenshot: Schema.optional(
+    Schema.Struct({
+      mimeType: Schema.Literal("image/png"),
+      data: Schema.String,
+      width: Schema.Int,
+      height: Schema.Int,
+    }),
+  ),
+});
 export const ComputerScreenshotTool = computerTool(
   Tool.make("computer_screenshot", {
     description:
-      "See the user's Mac screen. On the initial verification image, repeat this call with visionCode from the image before acting. Never ask the user to read it. Works only in a thread where the user turned on Control Mac; if refused, ask them to and stop. Other computer_* tools take pixels of this image with its `captureId`; take a new one after the screen changes. `displays` lists monitors for `displayId`.",
+      "See the user's Mac screen. For a timed visual response use computer_run with react before the change, not repeated screenshots. On the initial verification image, repeat this call with visionCode from the image before acting. Never ask the user to read it. Works only in a thread where the user turned on Control Mac; if refused, ask them to and stop. Other computer_* tools take pixels of this image with its `captureId`; take a new one after the screen changes. `displays` lists monitors for `displayId`.",
     parameters: Schema.Struct({
       visionCode: Schema.optional(
         Schema.String.annotate({
@@ -79,26 +117,7 @@ export const ComputerScreenshotTool = computerTool(
           height: Schema.Int,
         }),
       }),
-      Schema.Struct({
-        captureId: Schema.String,
-        displayId: Schema.Int,
-        displays: Schema.Array(
-          Schema.Struct({ id: Schema.Int, name: Schema.String, main: Schema.Boolean }),
-        ),
-        screen: Schema.String,
-        app: Schema.optional(Schema.String),
-        windowTitle: Schema.optional(Schema.String),
-        ...ComputerUseVoice.fields,
-        unchanged: Schema.optional(Schema.Boolean),
-        screenshot: Schema.optional(
-          Schema.Struct({
-            mimeType: Schema.Literal("image/png"),
-            data: Schema.String,
-            width: Schema.Int,
-            height: Schema.Int,
-          }),
-        ),
-      }),
+      Frame,
     ]),
     failure: ComputerToolFailure,
     dependencies,
@@ -218,7 +237,7 @@ const ComputerWaitTool = computerTool(
 const ComputerStopTool = computerTool(
   Tool.make("computer_stop", {
     description:
-      "Give control of the Mac back to the user when you are done. The user must turn Control Mac on again before you can use it.",
+      "Pause Mac capture and microphone when finished. The thread remains allowed. Take a fresh screenshot before resuming.",
     // An empty struct serializes as `anyOf [object, array]`, which some providers reject.
     parameters: Schema.Struct({
       unfinished: Schema.optional(
@@ -233,7 +252,24 @@ const ComputerStopTool = computerTool(
   false,
 );
 
-export const ComputerScreenshotToolkit = Toolkit.make(ComputerScreenshotTool);
+export const ComputerRunTool = computerTool(
+  Tool.make("computer_run", {
+    description:
+      'Batch 1-12 known actions using latest captureId pixels in one stable window. For ongoing visual work with localPilot use steps:[] plus liveTask alone. For native navigation prefer liveTask.until (unique final visible label) with click and no press: the local model chooses native buttons and checks the result. For fixed controls use liveTask.press: ordered exact native button labels in the UI language, repeats allowed, action click, resolved locally without vision. Include result display in the frame. Give one task, one action kind, numeric bounds [left,top,right,bottom] containing ONLY safe reversible targets, maxActions (1-24) and timeoutMs (1000-60000). Without until or press, local vision watches changes, chooses coordinates and acts until stopped. Verify final frame. Never use around sensitive or destructive controls. For variable workflows use steps:[] with objective: task, allowed reversible button labels (once each), until (unique final visible text), bounds [left,top,right,bottom]. With localPilot only, allowed:"discover" can navigate up to four unknown native buttons inside a safe region containing ONLY reversible navigation. Never use discovery around actions that modify data or settings. Multiple visible options require localPilot. Never authorize sensitive actions. For known sequences use steps:[] and goal (1-4 targets). Fastest: action press, task = exact visible button text, bounds = allowed [left,top,right,bottom]. Waits locally up to 4s and clicks one unique exact text match, no model needed. For visual click/drag/ellipse use localPilot:true capability and describe each goal task. Optional watch per target waits locally before deciding, e.g. changed for new content. For fixed responses use react instead of polling: monitor all regions simultaneously for 15-20s. One click or ellipse step per alternative, or steps:[] to only observe. changed is observation only. Match dark/light patches or dark X (cross: whole empty cell excluding grid lines). A visible match fires immediately. Ellipse uses freehand bounding box x,y,toX,toY. Never combine top-level react with goal. Only reversible tasks. Stop at sensitive actions or dialogs. Check final frame, earlier actions may have run on failure.',
+    parameters: Schema.Struct({
+      ...ComputerUseRun.fields,
+      liveTask: Schema.optional(LiveTask),
+      objective: Schema.optional(PilotObjective),
+      goal: Schema.optional(PilotGoal),
+    }),
+    success: Frame,
+    failure: ComputerToolFailure,
+    dependencies,
+  }),
+  "Run Mac actions",
+  false,
+);
+export const ComputerScreenshotToolkit = Toolkit.make(ComputerScreenshotTool, ComputerRunTool);
 
 export const ComputerStandardToolkit = Toolkit.make(
   ComputerMouseTool,
@@ -247,6 +283,7 @@ export const ComputerStandardToolkit = Toolkit.make(
 
 export const ComputerUseToolkit = Toolkit.make(
   ComputerScreenshotTool,
+  ComputerRunTool,
   ComputerMouseTool,
   ComputerScrollTool,
   ComputerKeyboardTool,
