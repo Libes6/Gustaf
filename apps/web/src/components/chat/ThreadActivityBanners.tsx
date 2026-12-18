@@ -275,6 +275,15 @@ export function backgroundWorkNowItem(
         </Fragment>
       ))
     ),
+    details: (
+      <BackgroundWorkDetails
+        environmentId={input.environmentId}
+        threadId={input.threadId}
+        tasks={input.tasks}
+        turnItems={input.turnItems}
+        onOpenThread={onOpenThread}
+      />
+    ),
     actions: (
       <>
         {startedAtMs === null ? null : (
@@ -286,13 +295,7 @@ export function backgroundWorkNowItem(
             className="tabular-nums"
           />
         )}
-        <BackgroundWorkDetails
-          environmentId={input.environmentId}
-          threadId={input.threadId}
-          tasks={input.tasks}
-          turnItems={input.turnItems}
-          onOpenThread={onOpenThread}
-        />
+
         <InlineButton disabled={input.stopDisabled} onClick={() => void input.onStop()}>
           {input.stopping ? <T>Stopping...</T> : <T context="verb, stops background work">Stop</T>}
         </InlineButton>

@@ -97,8 +97,21 @@ function isSameKeybindingRule(left: KeybindingRule, right: KeybindingRule): bool
 const LATE_DEFAULT_KEYBINDINGS: ReadonlyArray<{
   readonly id: string;
   readonly alongside: KeybindingRule;
+  readonly replace?: boolean;
   readonly rule: KeybindingRule;
 }> = [
+  {
+    id: "sidebar-order:ctrl+tab",
+    replace: true,
+    alongside: { key: "ctrl+tab", command: "thread.recent.next", when: "isDesktop" },
+    rule: { key: "ctrl+tab", command: "thread.next", when: "isDesktop" },
+  },
+  {
+    id: "sidebar-order:ctrl+shift+tab",
+    replace: true,
+    alongside: { key: "ctrl+shift+tab", command: "thread.recent.previous", when: "isDesktop" },
+    rule: { key: "ctrl+shift+tab", command: "thread.previous", when: "isDesktop" },
+  },
   {
     id: "composer.sendBackground:mod+enter",
     alongside: {
@@ -500,7 +513,15 @@ const make = Effect.gen(function* () {
         yield* Cache.invalidate(resolvedConfigCache, resolvedConfigCacheKey);
         return;
       }
-      const customConfig = runtimeConfig.keybindings;
+      let migrated = false;
+      const customConfig = runtimeConfig.keybindings.map((entry) => {
+        const migration = pendingLateDefaults.find(
+          (late) => late.replace && isSameKeybindingRule(entry, late.alongside),
+        );
+        if (!migration) return entry;
+        migrated = true;
+        return migration.rule;
+      });
       const existingCommands = new Set(customConfig.map((entry) => entry.command));
       const missingDefaults: KeybindingRule[] = [];
       const shortcutConflictWarnings: Array<{
@@ -574,7 +595,7 @@ const make = Effect.gen(function* () {
           commands: skippedDefaults.map((rule) => rule.command),
         });
       }
-      if (defaultsToAppend.length > 0) {
+      if (migrated || defaultsToAppend.length > 0) {
         yield* writeConfigAtomically([...defaultsToAppend, ...customConfig]);
       }
       const settledLateDefaults = pendingLateDefaults.filter(

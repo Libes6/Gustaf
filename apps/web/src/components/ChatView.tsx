@@ -328,7 +328,10 @@ import {
 } from "./chat/ChatOverlayHosts";
 import type { AssistantCitationRequest } from "./chat/AssistantCitationSource";
 import { useCitedHistory } from "./chat/citationProcedure";
-import type { MessagesTimelineHistoryControls } from "./chat/MessagesTimeline";
+import type {
+  MessagesTimelineHistoryControls,
+  TimelineTurnNavigation,
+} from "./chat/MessagesTimeline";
 import { ChatWallpaper } from "../wallpaper/ChatWallpaper";
 import { ThreadTimeline } from "./chat/ThreadTimeline";
 import { NativeChildWorkDialog } from "./chat/NativeChildWorkDialog";
@@ -1984,6 +1987,11 @@ export default function ChatView(props: ChatViewProps) {
       terminalOpen: Boolean(terminalUiState.terminalOpen),
     },
   };
+  const toggleTerminalShortcutLabel = shortcutLabelForCommand(
+    keybindings,
+    "terminal.toggle",
+    terminalShortcutLabelOptions,
+  );
   const splitTerminalShortcutLabel = shortcutLabelForCommand(
     keybindings,
     "terminal.split",
@@ -2108,6 +2116,7 @@ export default function ChatView(props: ChatViewProps) {
     lastInvokedScriptByProjectId,
     runProjectScriptStable,
     runShellCommandStable,
+    setTerminalOpenStable,
     splitPanelTerminalStable,
     splitPanelTerminalVerticalStable,
     toggleTerminalVisibilityStable,
@@ -3017,6 +3026,14 @@ export default function ChatView(props: ChatViewProps) {
       "thread.copyReference": ({ event }) => {
         if (!event.repeat) copyActiveThreadReference();
       },
+      "thread.previousTurn": ({ event }) =>
+        !event.isComposing &&
+        event.keyCode !== 229 &&
+        turnNavigationRef.current?.step("previous") === true,
+      "thread.nextTurn": ({ event }) =>
+        !event.isComposing &&
+        event.keyCode !== 229 &&
+        turnNavigationRef.current?.step("next") === true,
       "chat.find": () => {
         if (!isServerThread || serverConfig?.threadFind !== true || activeThreadKey === null)
           return false;
@@ -3052,6 +3069,7 @@ export default function ChatView(props: ChatViewProps) {
   });
 
   const rightPanelTabsRef = useRef<RightPanelTabsHandle>(null);
+  const turnNavigationRef = useRef<TimelineTurnNavigation>(null);
   const closeActiveRightPanelSurfaceStable = useStableCallback(() => {
     if (rightPanelTabsRef.current?.closeSelectedTabs()) return;
     if (activeRightPanelSurface) closeRightPanelSurface(activeRightPanelSurface);
@@ -3731,6 +3749,7 @@ export default function ChatView(props: ChatViewProps) {
               {embedded ? null : <ChatWallpaper working={isWorking} />}
               <WorkspaceMutationIdContext value={workspaceMutationId}>
                 <ThreadTimeline
+                  turnNavigationRef={turnNavigationRef}
                   pendingApprovals={pendingApprovals}
                   heldApprovalRequestIds={heldApprovalRequestIds}
                   respondingRequestIds={respondingRequestIds}
@@ -4299,6 +4318,8 @@ export default function ChatView(props: ChatViewProps) {
             activeTerminalOpen={Boolean(terminalUiState.terminalOpen)}
             composerHeight={composerReservedHeight}
             launchContext={activeTerminalLaunchContext ?? null}
+            onTerminalOpenChange={setTerminalOpenStable}
+            toggleShortcutLabel={toggleTerminalShortcutLabel ?? undefined}
             splitShortcutLabel={splitTerminalShortcutLabel ?? undefined}
             splitVerticalShortcutLabel={splitTerminalVerticalShortcutLabel ?? undefined}
             newShortcutLabel={newTerminalShortcutLabel ?? undefined}
@@ -4314,7 +4335,10 @@ export default function ChatView(props: ChatViewProps) {
           ref={rightPanelTabsRef}
           sheet={shouldUsePlanSidebarSheet}
           workspaceLayoutElement={workspaceLayoutElement}
-          widthStorageKey={`t3code:preview-panel-width:${activeThreadKey}`}
+          // `undefined` selects the hook's single app-wide key.
+          widthStorageKey={
+            settings.sharedPanelWidth ? undefined : `t3code:preview-panel-width:${activeThreadKey}`
+          }
           sheetAnimationDurationMs={panelAnimationsActive ? panelAnimationDurationMs : 0}
           onCloseSheet={closePreviewPanelStable}
           open={rightPanelOpen}

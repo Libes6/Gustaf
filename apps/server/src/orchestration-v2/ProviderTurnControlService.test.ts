@@ -133,6 +133,8 @@ function layerProjectionStore(
   return Layer.succeed(
     ProjectionStore.ProjectionStoreV2,
     ProjectionStore.ProjectionStoreV2.of({
+      getHandoffItems: () => Effect.die("unused getHandoffItems"),
+      sumTurnStartHistory: () => Effect.die("unused sumTurnStartHistory"),
       apply: () => Effect.void,
       getLimitRecoveryCandidates: () => Effect.die("unused getLimitRecoveryCandidates"),
       getLimitRecoveryWakeAt: () => Effect.die("unused getLimitRecoveryWakeAt"),

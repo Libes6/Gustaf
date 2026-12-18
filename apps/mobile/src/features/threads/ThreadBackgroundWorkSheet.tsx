@@ -56,9 +56,23 @@ export function ThreadBackgroundWorkSheet({ route }: StaticScreenProps<Backgroun
           <T>Nothing running in the background.</T>
         </Text>
       ) : (
-        presentation.items.map((item) => (
-          <BackgroundWorkRow key={item.taskId} item={item} onOpen={openThread} />
-        ))
+        (["subagent", "command", "monitor", "background_task"] as const).map((kind) => {
+          const rows = presentation.items.filter((item) => item.kind === kind);
+          if (!rows.length) return null;
+          return (
+            <View key={kind}>
+              <Text
+                accessibilityRole="header"
+                className="pt-4 text-xs font-t3-medium text-foreground-muted"
+              >
+                {m(KIND_LABELS[kind])} · {rows.length}
+              </Text>
+              {rows.map((item) => (
+                <BackgroundWorkRow key={item.taskId} item={item} onOpen={openThread} />
+              ))}
+            </View>
+          );
+        })
       )}
     </ScrollView>
   );
@@ -76,7 +90,6 @@ function BackgroundWorkRow(props: {
 }) {
   const { item } = props;
   const gt = useGT();
-  const m = useMessages();
   const childThreadId = item.childThreadId;
   const row = (
     <View className="flex-row items-center gap-3 border-b border-border py-3.5">
@@ -90,7 +103,6 @@ function BackgroundWorkRow(props: {
       />
       <View className="min-w-0 flex-1">
         <Text className="font-t3-medium text-sm text-foreground">{item.label}</Text>
-        <Text className="text-xs text-foreground-muted">{m(KIND_LABELS[item.kind])}</Text>
       </View>
       {childThreadId === undefined ? null : (
         <SymbolView name="chevron.right" size={12} tintColorClassName="accent-icon-subtle" />

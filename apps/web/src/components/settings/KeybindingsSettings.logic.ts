@@ -509,6 +509,8 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "modelPicker.nextProvider": msg("Model Picker: Next Provider"),
   "thread.stop": msg("Thread: Stop"),
   "thread.previous": msg("Thread: Previous"),
+  "thread.previousTurn": msg("Thread: Previous Turn"),
+  "thread.nextTurn": msg("Thread: Next Turn"),
   "thread.next": msg("Thread: Next"),
   "thread.settle": msg("Thread: Settle"),
   "thread.pin": msg("Thread: Pin"),

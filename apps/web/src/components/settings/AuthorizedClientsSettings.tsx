@@ -25,6 +25,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 
+import { useBroadcastModeEnabled } from "../../hooks/useBroadcastMode";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { cn } from "../../lib/utils";
 import { formatElapsedDurationLabel, formatExpiresInLabel } from "../../timestampFormat";
@@ -284,7 +285,9 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
               })}
               dotClassName="bg-warning"
             />
-            <h3 className="text-sm font-medium text-foreground">{primaryLabel}</h3>
+            <h3 data-broadcast-private className="text-sm font-medium text-foreground">
+              {primaryLabel}
+            </h3>
           </div>
           <p className="text-xs text-muted-foreground">
             <Tooltip>
@@ -365,6 +368,7 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
               </DialogHeader>
               <DialogPanel>
                 <Textarea
+                  data-broadcast-field
                   readOnly
                   value={revealValue}
                   rows={isRevealValueUrl ? 4 : 3}
@@ -456,7 +460,10 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
               <Tooltip>
                 <TooltipTrigger
                   render={
-                    <code className="min-w-0 flex-1 truncate font-mono text-2xs text-muted-foreground">
+                    <code
+                      data-broadcast-private
+                      className="min-w-0 flex-1 truncate font-mono text-2xs text-muted-foreground"
+                    >
                       {qrPairingUrl}
                     </code>
                   }
@@ -545,7 +552,7 @@ const ConnectedClientListRow = memo(function ConnectedClientListRow({
   return (
     <div className={ITEM_ROW_CLASSNAME}>
       <div className={ITEM_ROW_INNER_CLASSNAME}>
-        <div className="min-w-0 flex-1 space-y-1">
+        <div data-broadcast-private className="min-w-0 flex-1 space-y-1">
           <div className="flex min-h-5 items-center gap-1.5">
             <ConnectionStatusDot
               tooltipText={statusTooltip}
@@ -729,6 +736,7 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
                 <T>Client label (optional)</T>
               </span>
               <Input
+                data-broadcast-field
                 value={pairingLabel}
                 onChange={(event) => setPairingLabel(event.target.value)}
                 placeholder={gt("e.g. Living room iPad")}
@@ -882,6 +890,8 @@ export const PairingClientsList = memo(function PairingClientsList({
   onRevokeClientSession,
   canRevoke,
 }: PairingClientsListProps) {
+  const broadcasting = useBroadcastModeEnabled();
+  const canRevokeRow = canRevoke && !broadcasting;
   return (
     <>
       {pairingLinks.map((pairingLink) => (
@@ -896,7 +906,7 @@ export const PairingClientsList = memo(function PairingClientsList({
           defaultEndpointKey={defaultEndpointKey}
           revokingPairingLinkId={revokingPairingLinkId}
           onRevoke={onRevokePairingLink}
-          canRevoke={canRevoke}
+          canRevoke={canRevokeRow}
         />
       ))}
 
@@ -906,7 +916,7 @@ export const PairingClientsList = memo(function PairingClientsList({
           clientSession={clientSession}
           revokingClientSessionId={revokingClientSessionId}
           onRevokeSession={onRevokeClientSession}
-          canRevoke={canRevoke}
+          canRevoke={canRevokeRow}
         />
       ))}
 

@@ -1418,6 +1418,12 @@ function makeLocalCommandHarness(input: {
         }),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
           getThreadRecords,
+          getHandoffItems: (id, runIds) =>
+            getThreadRecords(
+              id,
+              ["turnItems"],
+              runIds === undefined ? undefined : { turnItemRunIds: runIds },
+            ).pipe(Effect.map((records) => records.turnItems)),
           getTurnStartContext,
           getRuntimeRecoveryProjection,
           getRun,

@@ -1,3 +1,7 @@
+import { useAtomValue } from "@effect/atom-react";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { threadListEnvironmentsAtom } from "../../state/presentation";
+import { useThreadListActions } from "../home/useThreadListActions";
 import { use } from "react";
 import { OpenPhoneThreadDrawer } from "../layout/workspace/drawer-gesture-context";
 import { IconButton } from "../../components/ui/IconButton";
@@ -18,6 +22,7 @@ import {
 } from "./ThreadGitControls";
 
 export function ThreadHeader(props: {
+  readonly thread?: EnvironmentThreadShell;
   readonly title: string;
   readonly subtitle: string;
   readonly gitControls: ThreadGitControlsProps;
@@ -48,6 +53,20 @@ export function ThreadHeader(props: {
         },
       ]
     : [];
+  const { pinningEnvironmentIds } = useAtomValue(threadListEnvironmentsAtom);
+  const { pinThread, unpinThread } = useThreadListActions();
+  const thread = props.thread;
+  if (thread && thread.archivedAt === null && pinningEnvironmentIds.has(thread.environmentId)) {
+    const pinned = thread.pinnedAt != null;
+    actions.push({
+      accessibilityLabel: pinned
+        ? gt("Unpin", { $context: "verb, thread action" })
+        : gt("Pin", { $context: "verb, thread action" }),
+      icon: pinned ? "pin.slash" : "pin",
+      overflowOnly: true,
+      onPress: () => void (pinned ? unpinThread : pinThread)(thread),
+    });
+  }
   const menus = [gitMenu, terminalMenu].filter((menu): menu is AppBarMenu => menu !== null);
 
   return (

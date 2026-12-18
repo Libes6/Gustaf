@@ -1,9 +1,10 @@
 import { CircleAlertIcon, RefreshCwIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { threadSyncLabel, type ThreadSyncPhase } from "../../threadSync";
 import { cn } from "~/lib/utils";
-import { useMessages } from "gt-react";
+import { InlineButton } from "../ui/button";
+import { T, useMessages } from "gt-react";
 
 /** A line of thread state for the end of the timeline. */
 export interface ThreadNowItem {
@@ -11,6 +12,7 @@ export interface ThreadNowItem {
   readonly icon: ReactNode;
   readonly title: ReactNode;
   readonly description?: ReactNode;
+  readonly details?: ReactNode;
   readonly actions?: ReactNode;
 }
 
@@ -31,30 +33,42 @@ function ThreadNowLine({
   /** Announces the line when it appears; only for something that needs the user. */
   readonly announce?: boolean;
 }) {
+  const [expanded, setExpanded] = useState(false);
   return (
-    <div
-      role={announce ? "alert" : undefined}
-      className={cn(lineClassName, "items-baseline")}
-      data-thread-now-line="true"
-    >
-      <span aria-hidden className="flex size-3.5 shrink-0 self-center items-center justify-center">
-        {item.icon}
-      </span>
-      <span className="min-w-0 truncate">
-        {item.title}
-        {item.description ? (
-          <>
-            {" "}
-            <span className="ms-0.5 text-muted-foreground/60 light:text-muted-foreground/80">
-              {item.description}
-            </span>
-          </>
+    <>
+      <div
+        role={announce ? "alert" : undefined}
+        className={cn(lineClassName, "items-baseline")}
+        data-thread-now-line="true"
+      >
+        <span
+          aria-hidden
+          className="flex size-3.5 shrink-0 self-center items-center justify-center"
+        >
+          {item.icon}
+        </span>
+        <span className="min-w-0 truncate">
+          {item.title}
+          {item.description ? (
+            <>
+              {" "}
+              <span className="ms-0.5 text-muted-foreground/60 light:text-muted-foreground/80">
+                {item.description}
+              </span>
+            </>
+          ) : null}
+        </span>
+        {item.details ? (
+          <InlineButton aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+            <T>Details</T>
+          </InlineButton>
         ) : null}
-      </span>
-      {item.actions ? (
-        <span className="ms-1.5 flex shrink-0 items-baseline gap-2.5">{item.actions}</span>
-      ) : null}
-    </div>
+        {item.actions ? (
+          <span className="ms-1.5 flex shrink-0 items-baseline gap-2.5">{item.actions}</span>
+        ) : null}
+      </div>
+      {expanded ? item.details : null}
+    </>
   );
 }
 
@@ -91,7 +105,7 @@ export function ThreadNow({
   return (
     <>
       {attention ? <ThreadNowLine item={attention} announce /> : null}
-      {work ? <ThreadNowLine item={work} /> : null}
+      {work ? <ThreadNowLine key={work.id} item={work} /> : null}
       {syncPhase ? <ThreadSyncLine phase={syncPhase} /> : null}
       {goal ? <ThreadNowLine item={goal} /> : null}
     </>

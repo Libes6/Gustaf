@@ -1,3 +1,5 @@
+import { useImperativeHandle, type Ref } from "react";
+import type { TimelineTurnNavigation } from "./MessagesTimeline";
 import { resolveTimelineMinimapPreview, type TimelineMinimapItem } from "./timelineMinimapItems";
 import { useRef, useState, type MouseEvent } from "react";
 import { T, useGT } from "gt-react";
@@ -31,6 +33,7 @@ function onMouseButtonsReleased(onRelease: () => void): () => void {
 }
 
 export function TimelineMinimap({
+  ref,
   hasPersistentGutter,
   hitStripWidth,
   currentIndex,
@@ -40,6 +43,7 @@ export function TimelineMinimap({
   onWheel,
   onSelect,
 }: {
+  ref?: Ref<TimelineTurnNavigation> | undefined;
   hasPersistentGutter: boolean;
   hitStripWidth: number;
   currentIndex: number | null;
@@ -77,6 +81,13 @@ export function TimelineMinimap({
     resolvedCurrentIndex === null ? null : (items[resolvedCurrentIndex - 1] ?? null);
   const nextItem =
     resolvedCurrentIndex === null || atEnd ? null : (items[resolvedCurrentIndex + 1] ?? null);
+  useImperativeHandle(ref, () => ({
+    step: (direction) => {
+      const item = direction === "previous" ? previousItem : nextItem;
+      if (item) onSelect(item);
+      return item !== null;
+    },
+  }));
 
   const resolveActiveIndexFromPointer = (event: MouseEvent<HTMLElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();

@@ -226,4 +226,6 @@ Change **Settings → General → Confirmations → Quit shortcut** to **Direct*
 single press or **Double press** for two presses only. Choosing **Quit** from the
 application menu always quits immediately.
 
-On desktop, press Ctrl+Tab to switch to the last thread. Hold Ctrl and press Tab or Shift+Tab to cycle through recent threads. Release Ctrl to open the highlighted thread.
+On desktop, Ctrl+Tab and Ctrl+Shift+Tab move forward and backward in sidebar order. For recent threads, assign shortcuts to `thread.recent.next` and `thread.recent.previous` in Settings → Keybindings.
+
+Bind `thread.previousTurn` and `thread.nextTurn` to jump between prompts in the current chat.

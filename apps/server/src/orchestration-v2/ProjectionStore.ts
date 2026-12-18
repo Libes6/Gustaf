@@ -742,6 +742,14 @@ export interface ProjectionStoreV2Shape {
     > & { readonly hasConversation: boolean },
     ProjectionStoreV2Error
   >;
+  readonly getHandoffItems: (
+    threadId: ThreadId,
+    runIds?: ReadonlyArray<RunId | null>,
+  ) => Effect.Effect<ReadonlyArray<OrchestrationV2TurnItem>, ProjectionStoreV2Error>;
+  readonly sumTurnStartHistory: (
+    threadId: ThreadId,
+    cost: (item: OrchestrationV2TurnItem) => number,
+  ) => Effect.Effect<number, ProjectionStoreV2Error>;
   readonly getTurnStartHistory: (
     threadId: ThreadId,
     runIds?: ReadonlyArray<RunId>,
@@ -6122,23 +6130,72 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           ),
         );
 
-    const getTurnStartHistory: ProjectionStoreV2Shape["getTurnStartHistory"] = Effect.fn(
-      "ProjectionStore.getTurnStartHistory",
-    )(
-      function* (threadId, runIds) {
-        const rows = yield* sql<PayloadRow>`
-          SELECT payload_json FROM orchestration_v2_projection_turn_items
+    const visitHistory = (
+      threadId: ThreadId,
+      runIds: ReadonlyArray<RunId | null> | undefined,
+      all: boolean,
+      visit: (item: OrchestrationV2TurnItem) => void,
+    ) =>
+      sql
+        .withTransaction(
+          Effect.gen(function* () {
+            if (runIds?.length === 0) return;
+            const keys = yield* sql<{ rowid: number; bytes: number }>`
+          SELECT rowid, octet_length(payload_json) AS bytes FROM orchestration_v2_projection_turn_items
           WHERE thread_id = ${threadId}
-            AND type IN ('user_message','assistant_message','command_execution','error',
-              'run_interrupt_result','file_change','proposed_plan')
-            AND ${runIds === undefined ? sql`1` : sql`run_id IN ${sql.in(runIds)}`}
-          ORDER BY ordinal ASC, turn_item_id ASC
-        `;
-        return yield* decodeRows(decodeTurnItemPayload, threadId)(rows);
-      },
-      (effect, threadId, _runIds) =>
-        effect.pipe(Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause }))),
-    );
+          ${all ? sql`` : sql`AND type IN ('user_message','assistant_message','command_execution','error','run_interrupt_result','file_change','proposed_plan')`}
+          ${runIds === undefined ? sql`` : sql`AND (run_id IN (SELECT value FROM json_each(${encodeIdList(runIds.filter((id): id is RunId => id !== null))})) OR (${runIds.includes(null) ? 1 : 0}=1 AND run_id IS NULL))`}
+          ORDER BY ordinal, turn_item_id`;
+            // Keep rowids in one snapshot and fetch at most one oversized payload at a time.
+            for (let i = 0; i < keys.length;) {
+              const ids: number[] = [];
+              let bytes = 0;
+              while (
+                i < keys.length &&
+                ids.length < 256 &&
+                (!ids.length || bytes + keys[i]!.bytes <= 2 * 1024 * 1024)
+              ) {
+                const k = keys[i++]!;
+                ids.push(k.rowid);
+                bytes += k.bytes;
+              }
+              const rows =
+                yield* sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_turn_items WHERE rowid IN ${sql.in(ids)} ORDER BY ordinal,turn_item_id`;
+              for (const item of yield* decodeRows(decodeTurnItemPayload, threadId)(rows))
+                visit(item);
+            }
+          }),
+        )
+        .pipe(Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause })));
+    const historyItems = Effect.fn("ProjectionStore.historyItems")(function* (
+      threadId: ThreadId,
+      runIds: ReadonlyArray<RunId | null> | undefined,
+      all: boolean,
+    ) {
+      const items: OrchestrationV2TurnItem[] = [];
+      yield* visitHistory(threadId, runIds, all, (item) => {
+        if (item.type === "command_execution" && item.output && item.output.length > 2001) {
+          items.push({
+            ...item,
+            output: Buffer.from(item.output.slice(-2001), "utf16le").toString("utf16le"),
+          });
+        } else items.push(item);
+      });
+      return items;
+    });
+    const getHandoffItems: ProjectionStoreV2Shape["getHandoffItems"] = (id, runs) =>
+      historyItems(id, runs, true);
+    const getTurnStartHistory: ProjectionStoreV2Shape["getTurnStartHistory"] = (id, runs) =>
+      historyItems(id, runs, false);
+    const sumTurnStartHistory: ProjectionStoreV2Shape["sumTurnStartHistory"] = Effect.fn(
+      "ProjectionStore.sumTurnStartHistory",
+    )(function* (id, cost) {
+      let sum = 0;
+      yield* visitHistory(id, undefined, false, (item) => {
+        sum += cost(item);
+      });
+      return sum;
+    });
 
     const getThreadProjection: ProjectionStoreV2Shape["getThreadProjection"] = (threadId) =>
       sql
@@ -10746,6 +10803,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       getOpenRemoteDelegatedTasks: getOpenRemoteDelegatedTasks.pipe(NodeSqliteClient.readOnly),
       getThreadProjection: readOnReader(getThreadProjection),
       getTurnStartContext: readOnReader(getTurnStartContext),
+      getHandoffItems: readOnReader(getHandoffItems),
+      sumTurnStartHistory: readOnReader(sumTurnStartHistory),
       getTurnStartHistory: readOnReader(getTurnStartHistory),
       getRuntimeRecoveryProjection: readOnReader(getRuntimeRecoveryProjection),
       getRunningTurnContext: readOnReader(getRunningTurnContext),

@@ -181,7 +181,7 @@ it.effect.each(["sqlite"] as const)(
         updatedAt: now,
         type: "command_execution" as const,
         input: "echo history",
-        output: "historical result",
+        output: "x".repeat(65536) + "historical result",
       };
       yield* store.apply({
         id: EventId.make("item-event"),
@@ -191,6 +191,9 @@ it.effect.each(["sqlite"] as const)(
         occurredAt: now,
         payload: item,
       });
+      const compact = { ...item, output: item.output.slice(-2001) };
+      assert.deepEqual(yield* store.getHandoffItems(threadId), [compact]);
+      assert.deepEqual(yield* store.getHandoffItems(threadId, [null]), []);
       if (storage === "sqlite") {
         const sql = yield* SqlClient.SqlClient;
         yield* sql`INSERT INTO orchestration_v2_projection_messages
@@ -284,8 +287,14 @@ it.effect.each(["sqlite"] as const)(
       assert.equal(context.messages.find((m) => m.id === messageId)?.text, "Continue");
       assert.isTrue(context.hasConversation);
       assert.deepEqual(context.turnItems, []);
-      assert.deepEqual(yield* store.getTurnStartHistory(threadId), [item]);
-      assert.deepEqual(yield* store.getTurnStartHistory(threadId, [oldRunId]), [item]);
+      assert.equal(
+        yield* store.sumTurnStartHistory(threadId, (row) =>
+          row.type === "command_execution" ? (row.output?.length ?? 0) : 0,
+        ),
+        item.output.length,
+      );
+      assert.deepEqual(yield* store.getTurnStartHistory(threadId), [compact]);
+      assert.deepEqual(yield* store.getTurnStartHistory(threadId, [oldRunId]), [compact]);
       assert.deepEqual(yield* store.getTurnStartHistory(threadId, [runId]), []);
       assert.deepEqual(yield* store.getTurnStartHistory(threadId, []), []);
       const resultId = TurnItemId.make("interrupt-result");

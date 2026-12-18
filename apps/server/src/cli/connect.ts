@@ -1,3 +1,6 @@
+import { printJson } from "./thread.ts";
+import * as CliError from "effect/cli/CliError";
+import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import {
   AuthRelayReadScope,
   AuthRelayWriteScope,
@@ -825,3 +828,35 @@ export const connectSubcommands = [
   connectUnlinkCommand,
   connectLogoutCommand,
 ] as const;
+
+export const mcpCommand = Command.make("mcp").pipe(
+  Command.withDescription("Connect outside agents to Gustaf over MCP."),
+  Command.withSubcommands([
+    Command.make("url", { ...projectLocationFlags, json: jsonFlag }).pipe(
+      Command.withDescription("Print the local MCP URL of the running Gustaf server."),
+      Command.withHandler(
+        Effect.fn("cli.mcp.url")(function* (flags) {
+          const config = yield* resolveCliAuthConfig(flags, yield* GlobalFlag.LogLevel, {
+            quietLogs: true,
+          });
+          const running = yield* readLiveServerRuntimeState(config.serverRuntimeStatePath).pipe(
+            Effect.provideService(References.MinimumLogLevel, "None"),
+          );
+          if (Option.isNone(running))
+            return yield* new CliError.UserError({
+              cause: "server-not-running",
+              userMessage: "Start Gustaf on this machine first.",
+            });
+          const local = new URL(running.value.origin);
+          if (local.protocol !== "https:" && !isLocalLoopbackHost(local.hostname))
+            return yield* new CliError.UserError({
+              cause: "no-mcp-url",
+              userMessage: "MCP sign-in requires HTTPS or localhost.",
+            });
+          const url = new URL("/mcp", local.origin).href;
+          yield* flags.json ? printJson({ url, connect: false }) : Console.log(url);
+        }),
+      ),
+    ),
+  ]),
+);

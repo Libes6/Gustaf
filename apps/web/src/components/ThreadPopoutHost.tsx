@@ -1,3 +1,5 @@
+import { APP_DISPLAY_NAME } from "~/branding";
+import { useBroadcastMode } from "~/hooks/useBroadcastMode";
 import { useAtomValue } from "@effect/atom-react";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { ScopedThreadRef } from "@t3tools/contracts";
@@ -37,6 +39,7 @@ import { SharedTooltipProvider } from "./ui/shared-tooltip";
 const ChatView = lazy(() => import("./ChatView"));
 
 function ThreadPopoutWindow({ popout }: { readonly popout: ThreadPopout }) {
+  const broadcasting = useBroadcastMode(popout.window);
   const navigate = useNavigate();
   const { threadRef } = popout;
   const shell = useQuietThreadShell(threadRef);
@@ -95,7 +98,7 @@ function ThreadPopoutWindow({ popout }: { readonly popout: ThreadPopout }) {
     // The attribute is how the embedded chat knows the keyboard is meant for it.
     <div data-side-chat-pane className="flex h-dvh min-h-0 flex-col bg-background text-foreground">
       {/* React moves a title to the head of the document it is drawn in: the native window's name. */}
-      <title>{shell?.title}</title>
+      <title>{broadcasting ? APP_DISPLAY_NAME : shell?.title}</title>
       <OwnerWindowContext value={popout.window}>
         <PortalContainerContext value={popout.popups}>
           <SharedTooltipProvider>

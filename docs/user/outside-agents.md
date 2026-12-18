@@ -135,6 +135,10 @@ Add the environment as a custom MCP app in ChatGPT's apps settings:
 
 ## Other agents and bots
 
+For an agent on the same machine, run `t3 mcp url` while Gustaf is running.
+Use `--json` for scripts or `--base-dir` to select another local profile.
+A localhost URL only works on the machine running the server.
+
 Any agent that supports remote MCP servers over HTTP with OAuth can connect. Give
 it the MCP URL and choose OAuth, and the agent finds the sign-in settings itself.
 Agents without OAuth support cannot connect.

@@ -131,6 +131,23 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
     }),
   );
 
+  it.effect("moves desktop Ctrl+Tab to sidebar order once and keeps custom recent shortcuts", () =>
+    Effect.gen(function* () {
+      const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
+      const recent = { key: "ctrl+tab", command: "thread.recent.next", when: "isDesktop" } as const;
+      const custom = { key: "ctrl+j", command: "thread.recent.next" } as const;
+      yield* writeKeybindingsConfig(keybindingsConfigPath, [recent, custom]);
+      const keybindings = yield* Keybindings.Keybindings;
+      yield* keybindings.syncDefaultKeybindingsOnStartup;
+      const saved = yield* readKeybindingsConfig(keybindingsConfigPath);
+      assert.deepInclude(saved, custom);
+      assert.deepInclude(saved, { ...recent, command: "thread.next" });
+      yield* writeKeybindingsConfig(keybindingsConfigPath, [recent]);
+      yield* keybindings.syncDefaultKeybindingsOnStartup;
+      assert.deepInclude(yield* readKeybindingsConfig(keybindingsConfigPath), recent);
+    }).pipe(Effect.provide(layerKeybindings())),
+  );
+
   it.effect("bootstraps default keybindings when config file is missing", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -529,13 +546,17 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
     }).pipe(Effect.provide(layerKeybindings())),
   );
 
+  const fillersBeforeChatNew =
+    MAX_KEYBINDINGS_COUNT -
+    SharedKeybindings.DEFAULT_KEYBINDINGS.length +
+    SharedKeybindings.DEFAULT_KEYBINDINGS.findIndex((rule) => rule.command === "chat.new");
   it.effect("preserves sibling shortcuts only if visible within the binding limit", () =>
     Effect.gen(function* () {
       const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
       const keybindings = yield* Keybindings.Keybindings;
       yield* writeKeybindingsConfig(
         keybindingsConfigPath,
-        Array.from({ length: 210 }, (_, index) => ({
+        Array.from({ length: fillersBeforeChatNew + 1 }, (_, index) => ({
           key: "mod+alt+f1",
           command: `script.filler-${index}.run` as const,
         })),
@@ -568,7 +589,7 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
         const keybindings = yield* Keybindings.Keybindings;
         yield* writeKeybindingsConfig(
           keybindingsConfigPath,
-          Array.from({ length: 209 }, (_, index) => ({
+          Array.from({ length: fillersBeforeChatNew }, (_, index) => ({
             key: "mod+alt+f1",
             command: `script.filler-${index}.run` as const,
           })),
