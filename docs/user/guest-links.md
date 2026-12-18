@@ -6,12 +6,15 @@ until you send or dismiss it.
 
 ## Share a thread
 
-Guest links are a beta. Turn on **Settings → Labs → Guest links** for the machine that runs the
-thread. They also need [T3 Connect](./remote-access.md): sign in and link that machine, because the
-link points at its T3 Connect address. Gustaf builds do not include T3 Connect, so guest links are
-not available there. The machine must stay online while the guest uses it.
-While the setting is off, every guest link on that machine stops working; links that have not
-expired work again when you turn it back on.
+Guest links are a beta. Turn on **Settings → Labs → Guest links** on the machine that runs
+the thread. If the machine is linked to [T3 Connect](./remote-access.md), Gustaf uses that address.
+Otherwise, Gustaf uses a temporary Cloudflare address. It downloads the Cloudflare tunnel program
+on the first share if there is no compatible copy on the machine. Guests need only a browser.
+
+Keep the machine online while the guest uses the link. The temporary address serves the guest page
+and its requests. Cloudflare links end when Gustaf restarts, the tunnel drops, or you turn guest
+sharing off. Create a new link to invite the guest again. Turning sharing back on can restore
+unexpired T3 Connect links.
 
 1. Right-click the thread in the sidebar and choose **Share with guest**. It is also in the thread
    menu and the command palette. In the mobile app, long-press the thread in the list.
@@ -22,7 +25,7 @@ expired work again when you turn it back on.
    message, and **Send** includes them.
 
 Choose **Stop sharing** to end the link at once. Archiving the thread, creating a new link, or
-unlinking the machine from T3 Connect also ends it. The mobile app can send, dismiss, and stop
+unlinking the machine from T3 Connect also ends a link that uses T3 Connect. The mobile app can send, dismiss, and stop
 sharing too.
 
 ## What the guest sees

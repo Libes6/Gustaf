@@ -9422,7 +9422,6 @@
   "271a9e10a4c60ee6": "Oculta na tela os e-mails, endereços IP e chaves de API detectados. Alguns detalhes podem continuar visíveis. O texto enviado e copiado permanece inalterado.",
   "77c9d4f0d77d76af": "Clique com o botão direito em uma thread para abri-la em sua própria janela.",
   "2d0b2861e494ada0": "Janelas destacadas de thread",
-  "9ae293971d93c819": "Compartilhe uma thread com um convidado que a acompanha ao vivo no navegador e envia mensagens que você aprova. Entre no T3 Connect para usar links de convidado.",
   "0aa5406ac4d7f7c7": "Links de convidado",
   "f0e853acd2006d53": "Ambientes vinculados",
   "f7acaa4e23ad13a7": "Execute workflows de várias etapas a partir de arquivos na pasta workflows da pasta de dados do Gustaf (~/.t3) deste servidor. Abra-os pela paleta de comandos. Enquanto estiver desativado, nada dessa pasta é executado; as execuções aguardam até que seja ativado novamente.",
@@ -9435,16 +9434,6 @@
   "9c2f647882522302": "As máquinas selecionadas usam modos diferentes de feedback dos agentes.",
   "31bbf7bf8c0a5279": "Feedback dos agentes",
   "d52b3d6bf9f2a013": "Misto",
-  "ec7623deed751c05": [
-    "Compartilhe uma thread com um convidado que a acompanha ao vivo no navegador e envia mensagens que você aprova. Requer T3 Connect: entre e vincule esta máquina em",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Compartilhamento"
-    },
-    ". Desativar encerra todos os links de convidado."
-  ],
   "bff0033ea41eb38e": [
     "Permite que os agentes daqui trabalhem nas suas outras máquinas, e os delas aqui. Ative em cada máquina e depois vincule-as em",
     " ",
@@ -13808,5 +13797,7 @@
   "27d76249d09eb69f": "Guia de revisão pronto",
   "faa3bb26abb39c93": "O guia de revisão falhou",
   "b7df38b7d8792d78": "Abrir guia",
-  "9e91e9a77b664e4e": "Não foi possível iniciar um guia de revisão"
+  "9e91e9a77b664e4e": "Não foi possível iniciar um guia de revisão",
+  "01d493437cc1a96a": "Guests follow a thread live in their browser and send messages for you to approve. Gustaf downloads Cloudflare’s tunnel program when you first create a link. If this machine is linked to T3 Connect, Gustaf uses that connection.",
+  "55c75c6ce20e3edb": "Could not start the guest link tunnel."
 }

@@ -306,6 +306,7 @@ export function sourceControlInstallHintText(
 
 const GUEST_SHARE_CREATE_ERROR_LABELS: Record<GuestShareCreateError["reason"], string> = {
   disabled: msg("Guest links are off. Turn them on in Settings > Labs."),
+  tunnel_unavailable: msg("Could not start the guest link tunnel."),
   connect_unavailable: msg("Guest links need a running T3 Connect tunnel."),
   thread_unavailable: msg("This thread cannot be shared."),
   read_failed: msg("Failed to read the shared thread."),

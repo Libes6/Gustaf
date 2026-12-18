@@ -9430,7 +9430,6 @@
   "271a9e10a4c60ee6": "Dölj identifierade e-postadresser, IP-adresser och API-nycklar på skärmen. Vissa uppgifter kan fortfarande synas. Text som skickas och kopieras förblir oförändrad.",
   "77c9d4f0d77d76af": "Högerklicka på en tråd för att öppna den i ett eget fönster.",
   "2d0b2861e494ada0": "Fristående trådfönster",
-  "9ae293971d93c819": "Dela en tråd med en gäst som följer den live i en webbläsare och skickar meddelanden som du godkänner. Logga in på T3 Connect för att använda gästlänkar.",
   "0aa5406ac4d7f7c7": "Gästlänkar",
   "f0e853acd2006d53": "Länkade miljöer",
   "f7acaa4e23ad13a7": "Kör arbetsflöden i flera steg från filer i mappen workflows i serverns Gustaf-datamapp (~/.t3). Öppna dem från kommandopaletten. När det är av körs inget i mappen; körningar väntar tills det slås på igen.",
@@ -9443,16 +9442,6 @@
   "9c2f647882522302": "De valda datorerna använder olika lägen för återkoppling från agenter.",
   "31bbf7bf8c0a5279": "Återkoppling från agenter",
   "d52b3d6bf9f2a013": "Blandat",
-  "ec7623deed751c05": [
-    "Dela en tråd med en gäst som följer den live i en webbläsare och skickar meddelanden som du godkänner. Kräver T3 Connect: logga in och länka den här datorn under",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Delning och åtkomst"
-    },
-    ". Om du stänger av det stoppas alla gästlänkar."
-  ],
   "bff0033ea41eb38e": [
     "Låt agenter här arbeta på dina andra datorer, och deras här. Aktivera det på varje dator och länka dem sedan under",
     " ",
@@ -13815,5 +13804,7 @@
   "27d76249d09eb69f": "Granskningsguiden är klar",
   "faa3bb26abb39c93": "Granskningsguiden misslyckades",
   "b7df38b7d8792d78": "Öppna guiden",
-  "9e91e9a77b664e4e": "Kunde inte starta en granskningsguide"
+  "9e91e9a77b664e4e": "Kunde inte starta en granskningsguide",
+  "01d493437cc1a96a": "Guests follow a thread live in their browser and send messages for you to approve. Gustaf downloads Cloudflare’s tunnel program when you first create a link. If this machine is linked to T3 Connect, Gustaf uses that connection.",
+  "55c75c6ce20e3edb": "Could not start the guest link tunnel."
 }

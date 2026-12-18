@@ -9440,7 +9440,6 @@
   "271a9e10a4c60ee6": "在屏幕上隐藏检测到的电子邮箱、IP 地址和 API 密钥。部分信息可能仍然可见。发送和复制的文本保持不变。",
   "77c9d4f0d77d76af": "右键点击会话即可在独立窗口中打开。",
   "2d0b2861e494ada0": "独立会话窗口",
-  "9ae293971d93c819": "与访客共享会话，访客可在浏览器中实时查看，并发送需要你批准的消息。登录 T3 Connect 后即可使用访客链接。",
   "0aa5406ac4d7f7c7": "访客链接",
   "f0e853acd2006d53": "关联环境",
   "f7acaa4e23ad13a7": "从此服务器 Gustaf 数据文件夹（~/.t3）下 workflows 文件夹中的文件运行多步骤工作流。可从命令面板打开。关闭期间，该文件夹中的内容都不会运行；运行会等到重新开启后继续。",
@@ -9453,16 +9452,6 @@
   "9c2f647882522302": "所选机器使用的智能体反馈模式不同。",
   "31bbf7bf8c0a5279": "智能体反馈",
   "d52b3d6bf9f2a013": "各不相同",
-  "ec7623deed751c05": [
-    "与访客共享会话，访客可在浏览器中实时观看并发送需经你批准的消息。需要 T3 Connect：请登录并在",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "共享与访问"
-    },
-    "中关联此机器。关闭后会停止所有访客链接。"
-  ],
   "bff0033ea41eb38e": [
     "让此处的智能体在你的其他机器上工作，也让其他机器的智能体在此处工作。请在每台机器上开启此功能，然后在",
     " ",
@@ -13827,5 +13816,7 @@
   "27d76249d09eb69f": "审查导览已就绪",
   "faa3bb26abb39c93": "审查导览生成失败",
   "b7df38b7d8792d78": "打开导览",
-  "9e91e9a77b664e4e": "无法开始生成审查导览"
+  "9e91e9a77b664e4e": "无法开始生成审查导览",
+  "01d493437cc1a96a": "Guests follow a thread live in their browser and send messages for you to approve. Gustaf downloads Cloudflare’s tunnel program when you first create a link. If this machine is linked to T3 Connect, Gustaf uses that connection.",
+  "55c75c6ce20e3edb": "Could not start the guest link tunnel."
 }

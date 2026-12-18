@@ -66,6 +66,7 @@ export type GuestShareCreateResult = typeof GuestShareCreateResult.Type;
 
 const GUEST_SHARE_CREATE_MESSAGES = {
   disabled: "Guest links are off. Turn them on in Settings > Labs.",
+  tunnel_unavailable: "Could not start the guest link tunnel.",
   connect_unavailable: "Guest links need a running T3 Connect tunnel.",
   thread_unavailable: "This thread cannot be shared.",
   read_failed: "Failed to read the shared thread.",
@@ -78,6 +79,7 @@ export class GuestShareCreateError extends Schema.TaggedError<GuestShareCreateEr
     reason: Schema.Literals([
       "disabled",
       "connect_unavailable",
+      "tunnel_unavailable",
       "thread_unavailable",
       "read_failed",
       "changed",

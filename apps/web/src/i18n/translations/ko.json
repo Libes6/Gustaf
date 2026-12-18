@@ -9383,7 +9383,6 @@
   "271a9e10a4c60ee6": "감지된 이메일 주소, IP 주소 및 API 키를 화면에서 숨깁니다. 일부 정보는 계속 표시될 수 있습니다. 전송하거나 복사한 텍스트는 변경되지 않습니다.",
   "77c9d4f0d77d76af": "스레드를 마우스 오른쪽 버튼으로 클릭하면 별도 창으로 열 수 있습니다.",
   "2d0b2861e494ada0": "스레드 팝아웃 창",
-  "9ae293971d93c819": "브라우저에서 실시간으로 지켜보고 승인한 메시지를 보낼 수 있는 게스트와 스레드를 공유합니다. 게스트 링크를 사용하려면 T3 Connect에 로그인하세요.",
   "0aa5406ac4d7f7c7": "게스트 링크",
   "f0e853acd2006d53": "연결된 환경",
   "f7acaa4e23ad13a7": "이 서버 Gustaf 데이터 폴더(~/.t3)의 workflows 폴더에 있는 파일로 여러 단계의 워크플로를 실행합니다. 명령 팔레트에서 엽니다. 꺼져 있는 동안에는 그 폴더의 어떤 것도 실행되지 않으며, 실행은 다시 켤 때까지 기다립니다.",
@@ -9396,16 +9395,6 @@
   "9c2f647882522302": "선택한 컴퓨터의 에이전트 피드백 모드가 서로 다릅니다.",
   "31bbf7bf8c0a5279": "에이전트 피드백",
   "d52b3d6bf9f2a013": "혼합",
-  "ec7623deed751c05": [
-    "브라우저에서 실시간으로 지켜보고 승인한 메시지를 보낼 수 있는 게스트와 스레드를 공유합니다. T3 Connect가 필요합니다. 로그인한 뒤",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "공유 및 액세스"
-    },
-    "에서 이 머신을 연결하세요. 끄면 모든 게스트 링크가 중지됩니다."
-  ],
   "bff0033ea41eb38e": [
     "이곳의 에이전트가 다른 머신에서, 다른 머신의 에이전트가 이곳에서 작업하도록 허용합니다. 머신마다 켠 뒤",
     " ",
@@ -13745,5 +13734,7 @@
   "27d76249d09eb69f": "검토 가이드 준비됨",
   "faa3bb26abb39c93": "검토 가이드 실패",
   "b7df38b7d8792d78": "가이드 열기",
-  "9e91e9a77b664e4e": "검토 가이드를 시작할 수 없습니다"
+  "9e91e9a77b664e4e": "검토 가이드를 시작할 수 없습니다",
+  "01d493437cc1a96a": "Guests follow a thread live in their browser and send messages for you to approve. Gustaf downloads Cloudflare’s tunnel program when you first create a link. If this machine is linked to T3 Connect, Gustaf uses that connection.",
+  "55c75c6ce20e3edb": "Could not start the guest link tunnel."
 }

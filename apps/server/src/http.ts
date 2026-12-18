@@ -644,10 +644,9 @@ const decodeBuildManifest = Schema.decodeUnknownEffect(
   ),
 );
 
-const loadImmutableBuildAssets = Effect.gen(function* () {
-  const config = yield* ServerConfig.ServerConfig;
-  const staticDir =
-    config.staticDir ?? (config.devUrl ? yield* ServerConfig.resolveStaticDir() : undefined);
+const loadImmutableBuildAssets = Effect.fn("loadImmutableBuildAssets")(function* (
+  staticDir?: string,
+) {
   if (!staticDir) return new Set<string>();
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -707,7 +706,7 @@ const WALLPAPER_FRAME_HEADERS = {
 };
 
 const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
-  function* (immutableBuildAssets: ReadonlySet<string>) {
+  function* (immutableBuildAssets: ReadonlySet<string>, guestStaticDir?: string) {
     const request = yield* HttpServerRequest.HttpServerRequest;
     const url = requestUrl(request);
 
@@ -716,18 +715,20 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
     }
 
     const config = yield* ServerConfig.ServerConfig;
-    if (config.devUrl && isDevProxiedPath(url.value.pathname)) {
+    if (!guestStaticDir && config.devUrl && isDevProxiedPath(url.value.pathname)) {
       return HttpServerResponse.text("Not Found", { status: 404 });
     }
 
-    if (config.devUrl && isLoopbackHostname(url.value.hostname)) {
+    if (!guestStaticDir && config.devUrl && isLoopbackHostname(url.value.hostname)) {
       return HttpServerResponse.redirect(resolveDevRedirectUrl(config.devUrl, url.value), {
         status: 302,
       });
     }
 
     const staticDir =
-      config.staticDir ?? (config.devUrl ? yield* ServerConfig.resolveStaticDir() : undefined);
+      guestStaticDir ??
+      config.staticDir ??
+      (config.devUrl ? yield* ServerConfig.resolveStaticDir() : undefined);
     if (!staticDir && config.devUrl) {
       // `vp run dev --share --built` prints the pairing URL before its first
       // web build lands in apps/web/dist. Reload until it does.
@@ -744,7 +745,17 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
 
     const path = yield* Path.Path;
     const staticRoot = path.resolve(staticDir);
-    const staticRequestPath = url.value.pathname === "/" ? "/index.html" : url.value.pathname;
+    const pathname = url.value.pathname;
+    if (
+      guestStaticDir &&
+      pathname !== "/guest" &&
+      !guestPublicFiles.has(pathname) &&
+      !(pathname.startsWith("/assets/") && immutableBuildAssets.has(pathname.slice(1)))
+    ) {
+      return HttpServerResponse.empty({ status: 404 });
+    }
+    const staticRequestPath =
+      pathname === "/" || (guestStaticDir && pathname === "/guest") ? "/index.html" : pathname;
     const rawStaticRelativePath = staticRequestPath.replace(/^[/\\]+/, "");
     const hasRawLeadingParentSegment = rawStaticRelativePath.startsWith("..");
     const staticRelativePath = path.normalize(rawStaticRelativePath).replace(/^[/\\]+/, "");
@@ -776,13 +787,14 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
     }
 
     let opened = yield* openStaticFile(filePath);
-    if (!opened) {
+    if (!opened && !guestStaticDir) {
       filePath = path.resolve(staticRoot, "index.html");
       opened = yield* openStaticFile(filePath);
       if (!opened) {
         return HttpServerResponse.text("Not Found", { status: 404 });
       }
     }
+    if (!opened) return HttpServerResponse.empty({ status: 404 });
     const fileInfo = opened.info;
     const mimeType = Option.getOrElse(Mime.getType(filePath), () => "application/octet-stream");
     const isHtml = mimeType === "text/html";
@@ -868,8 +880,30 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
   }),
 );
 
+const guestPublicFiles = new Set([
+  "/favicon.ico",
+  "/apple-touch-icon.png",
+  "/manifest.webmanifest",
+  "/favicon-32x32.png",
+  "/icon-192x192.png",
+  "/icon-512x512.png",
+]);
+
+export const layerGuestStaticRoute = (staticDir: string) =>
+  Layer.unwrap(
+    loadImmutableBuildAssets(staticDir).pipe(
+      Effect.map((assets) =>
+        HttpRouter.add("GET", "*", handleStaticAndDevRequest(assets, staticDir)),
+      ),
+    ),
+  );
+
 export const layerStaticAndDevRoute = Layer.unwrap(
-  loadImmutableBuildAssets.pipe(
-    Effect.map((assets) => HttpRouter.add("GET", "*", handleStaticAndDevRequest(assets))),
-  ),
+  Effect.gen(function* () {
+    const config = yield* ServerConfig.ServerConfig;
+    const staticDir =
+      config.staticDir ?? (config.devUrl ? yield* ServerConfig.resolveStaticDir() : undefined);
+    const assets = yield* loadImmutableBuildAssets(staticDir);
+    return HttpRouter.add("GET", "*", handleStaticAndDevRequest(assets));
+  }),
 );

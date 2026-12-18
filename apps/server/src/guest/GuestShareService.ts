@@ -30,6 +30,9 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -58,6 +61,8 @@ import * as DocumentText from "../provider/DocumentText.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
+import * as GuestListener from "./GuestListener.ts";
+import * as GuestTunnel from "./GuestTunnel.ts";
 import { guestShareView, guestThreadModel } from "./guestView.ts";
 import {
   classifyGuestUploads,
@@ -238,6 +243,15 @@ const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const analytics = yield* AnalyticsService.AnalyticsService;
   const documents = yield* DocumentText.DocumentText;
+  const tunnel = yield* GuestTunnel.GuestTunnel;
+  const listenerContext = yield* Effect.context<
+    ServerConfig.ServerConfig | FileSystem.FileSystem | Path.Path
+  >();
+  const shareLock = yield* Semaphore.make(1);
+  const tunnelShares = new Map<
+    ThreadId,
+    { readonly id: GuestShareId; readonly expiresAt: string }
+  >();
   const signer = yield* PayloadSigner.make(SIGNING_SECRET_NAME);
   /** A truncated HMAC keeps invite links short. 128 bits is still far beyond guessing range. */
   const inviteSignature = (shareId: string) =>
@@ -293,6 +307,12 @@ const make = Effect.gen(function* () {
   const connectHostname = managedEndpoint.inspectConnector.pipe(
     Effect.map((facts) => facts?.hostname ?? null),
   );
+  const guestHostname = connectHostname.pipe(
+    Effect.filterOrElse(
+      (host): host is string => host !== null,
+      () => tunnel.hostname,
+    ),
+  );
   // A beta: while it is off, no link opens and every guest request is refused.
   const sharingEnabled = serverSettings.getSettings.pipe(
     Effect.map((settings) => settings.guestSharingEnabled),
@@ -317,7 +337,7 @@ const make = Effect.gen(function* () {
       Effect.orDie,
     );
 
-  /** Checks a token against the live share: same id, not expired, and Connect still serving it. */
+  /** Checks a token against the live share: same id, not expired, and its public hostname still serving it. */
   const authorize = Effect.fn("GuestShareService.authorize")(function* (
     token: string,
     kind: "invite" | "session",
@@ -339,43 +359,48 @@ const make = Effect.gen(function* () {
       thread.deletedAt !== null ||
       DateTime.toEpochMillis(now) >= Date.parse(share.expiresAt) ||
       (kind === "session" && share.guestName === null) ||
-      (yield* connectHostname) !== share.host
+      (yield* guestHostname) !== share.host
     ) {
       return yield* inactive;
     }
     return { thread, share };
   });
 
-  const create = Effect.fn("GuestShareService.create")(function* (input: GuestShareCreateInput) {
-    if (!(yield* sharingEnabled)) {
-      return yield* new GuestShareCreateError({ reason: "disabled" });
-    }
-    const host = yield* connectHostname;
-    if (host === null) {
-      return yield* new GuestShareCreateError({ reason: "connect_unavailable" });
-    }
-    const shareId = GuestShareId.make(base64UrlEncode(yield* random.randomBytes(SHARE_ID_BYTES)));
-    const now = yield* DateTime.now;
-    const expiresAt = DateTime.formatIso(DateTime.add(now, { milliseconds: GUEST_SHARE_TTL_MS }));
-    yield* orchestrator
-      .dispatch({
-        type: "thread.guest-share.open",
-        commandId: yield* commandId("open"),
-        threadId: input.threadId,
-        shareId,
-        host,
-        expiresAt,
-      })
-      .pipe(Effect.mapError(() => new GuestShareCreateError({ reason: "thread_unavailable" })));
-    const { thread } = yield* orchestrator
-      .getThreadRecords(input.threadId, [])
-      .pipe(Effect.mapError(() => new GuestShareCreateError({ reason: "read_failed" })));
-    if (!thread.guestShare || thread.guestShare.id !== shareId) {
-      return yield* new GuestShareCreateError({ reason: "changed" });
-    }
-    const credential = yield* signInvite(shareId);
-    return { url: `https://${host}/guest#${credential}`, share: thread.guestShare };
-  });
+  const create = Effect.fn("GuestShareService.create")(
+    function* (input: GuestShareCreateInput) {
+      if (!(yield* sharingEnabled)) {
+        return yield* new GuestShareCreateError({ reason: "disabled" });
+      }
+      const connectHost = yield* connectHostname;
+      const host =
+        connectHost ??
+        (yield* tunnel.start(GuestListener.listen(service).pipe(Effect.provide(listenerContext))));
+      const shareId = GuestShareId.make(base64UrlEncode(yield* random.randomBytes(SHARE_ID_BYTES)));
+      const now = yield* DateTime.now;
+      const expiresAt = DateTime.formatIso(DateTime.add(now, { milliseconds: GUEST_SHARE_TTL_MS }));
+      yield* orchestrator
+        .dispatch({
+          type: "thread.guest-share.open",
+          commandId: yield* commandId("open"),
+          threadId: input.threadId,
+          shareId,
+          host,
+          expiresAt,
+        })
+        .pipe(Effect.mapError(() => new GuestShareCreateError({ reason: "thread_unavailable" })));
+      if (connectHost === null) tunnelShares.set(input.threadId, { id: shareId, expiresAt });
+      const { thread } = yield* orchestrator
+        .getThreadRecords(input.threadId, [])
+        .pipe(Effect.mapError(() => new GuestShareCreateError({ reason: "read_failed" })));
+      if (!thread.guestShare || thread.guestShare.id !== shareId) {
+        return yield* new GuestShareCreateError({ reason: "changed" });
+      }
+      const credential = yield* signInvite(shareId);
+      return { url: `https://${host}/guest#${credential}`, share: thread.guestShare };
+    },
+    Effect.ensuring(Effect.suspend(() => (tunnelShares.size === 0 ? tunnel.stop : Effect.void))),
+    shareLock.withPermit,
+  );
 
   const redeem = Effect.fn("GuestShareService.redeem")(function* (request: GuestRedeemRequest) {
     const { thread, share } = yield* authorize(request.credential, "invite");
@@ -619,7 +644,7 @@ const make = Effect.gen(function* () {
       // keeps the guest in. Turning the beta off closes it the same way. Closing and expiry end
       // it above, with `ended`.
       Stream.interruptWhen(
-        Effect.all([connectHostname, sharingEnabled]).pipe(
+        Effect.all([guestHostname, sharingEnabled]).pipe(
           Effect.repeat({
             schedule: Schedule.spaced(ACCESS_RECHECK_INTERVAL),
             until: ([host, enabled]) => host !== share.host || !enabled,
@@ -781,7 +806,7 @@ const make = Effect.gen(function* () {
     return { path, mimeType };
   });
 
-  return GuestShareService.of({
+  const service = GuestShareService.of({
     create,
     redeem,
     check,
@@ -794,6 +819,39 @@ const make = Effect.gen(function* () {
     attachment,
     media,
   });
+  const reconcileTunnel = Effect.gen(function* () {
+    if (tunnelShares.size === 0) return;
+    if (!(yield* sharingEnabled) || (yield* connectHostname) !== null) {
+      tunnelShares.clear();
+    } else {
+      const now = DateTime.toEpochMillis(yield* DateTime.now);
+      for (const [threadId, share] of tunnelShares) {
+        const current =
+          now >= Date.parse(share.expiresAt)
+            ? null
+            : yield* orchestrator.getThreadRecords(threadId, []).pipe(
+                Effect.map(({ thread }) => thread),
+                Effect.orElseSucceed(() => undefined),
+              );
+        if (
+          current === null ||
+          (current !== undefined &&
+            (current.archivedAt !== null ||
+              current.deletedAt !== null ||
+              current.guestShare?.id !== share.id))
+        ) {
+          tunnelShares.delete(threadId);
+        }
+      }
+    }
+    if (tunnelShares.size === 0) yield* tunnel.stop;
+  }).pipe(shareLock.withPermit);
+
+  yield* reconcileTunnel.pipe(
+    Effect.repeat(Schedule.spaced("2 seconds")),
+    Effect.forkIn(yield* Scope.Scope),
+  );
+  return service;
 });
 
 export const layer = Layer.effect(GuestShareService, make);

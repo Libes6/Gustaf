@@ -5,6 +5,7 @@ import {
   ChatAttachmentId,
   CommandId,
   EventId,
+  GuestShareCreateError,
   GuestShareId,
   type GuestStreamEvent,
   MessageId,
@@ -57,6 +58,7 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
 import * as GuestShareService from "./GuestShareService.ts";
+import * as GuestTunnel from "./GuestTunnel.ts";
 
 const instanceId = ProviderInstanceId.make("codex");
 const adapter = {
@@ -88,6 +90,11 @@ const layerConnect = Layer.mock(CloudManagedEndpointRuntime)({
     origin: null,
     protocol: "http2",
   })),
+});
+const layerTunnel = Layer.mock(GuestTunnel.GuestTunnel)({
+  hostname: Effect.succeed(null),
+  start: () => Effect.fail(new GuestShareCreateError({ reason: "tunnel_unavailable" })),
+  stop: Effect.void,
 });
 const layerProviders = Layer.mock(ProviderRegistry.ProviderRegistry)({
   getProviders: Effect.succeed([]),
@@ -150,6 +157,7 @@ const layerTest = GuestShareService.layer.pipe(
   Layer.provide(layerProviders),
   Layer.provideMerge(ServerSettings.layerTest({ guestSharingEnabled: true })),
   Layer.provide(layerConnect),
+  Layer.provide(layerTunnel),
   Layer.provideMerge(layerAnalytics),
   Layer.provide(ServerSecretStore.layer),
   Layer.provide(DocumentText.layer),
