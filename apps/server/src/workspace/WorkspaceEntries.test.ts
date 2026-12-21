@@ -743,7 +743,7 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
         yield* searchWorkspaceEntries({ cwd, query: "index", limit: 10 });
 
         for (let run = 0; run < 3; run++) {
-          yield* TestClock.adjust("6 minutes");
+          yield* TestClock.adjust("2 minutes");
           yield* workspaceEntries.refresh(cwd);
         }
 

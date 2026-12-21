@@ -57,7 +57,7 @@ import { readTextFromClipboard, writeTextToClipboard } from "~/hooks/useCopyToCl
 import { cn } from "~/lib/utils";
 import { type TerminalContextSelection } from "~/lib/terminalContext";
 import {
-  GhosttyTerminalSurface,
+  type GhosttyTerminalSurface,
   type GhosttyTerminalSurfaceOptions,
 } from "~/terminal/ghostty/surface";
 import { type GhosttyColor, type GhosttyTheme } from "~/terminal/ghostty/core";
@@ -469,6 +469,8 @@ export function shouldHandleTerminalExit(
   );
 }
 
+const loadTerminalSurface = () => import("~/terminal/ghostty/surface");
+
 interface TerminalViewportProps {
   advancedTypography: boolean;
   threadRef: ScopedThreadRef;
@@ -702,10 +704,15 @@ function TerminalSessionViewport({
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pushes visibility into the terminal surface before paint and consumes focus requests made while hidden
   useLayoutEffect(() => {
-    visibleRef.current = visible;
-    terminalRef.current?.setVisible(visible);
-    // A request made while this viewport was hidden could not focus it.
-    if (visible) consumePendingTerminalFocus(threadRef, terminalId);
+    const syncVisibility = () => {
+      visibleRef.current = visible && !document.hidden;
+      terminalRef.current?.setVisible(visibleRef.current);
+      if (visibleRef.current) consumePendingTerminalFocus(threadRef, terminalId);
+    };
+    syncVisibility();
+    if (!visible) return;
+    document.addEventListener("visibilitychange", syncVisibility);
+    return () => document.removeEventListener("visibilitychange", syncVisibility);
   }, [terminalId, threadRef, visible]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies font family and size changes to the live Ghostty terminal surface
@@ -728,6 +735,8 @@ function TerminalSessionViewport({
     let setupCleanups: Array<() => void> = [];
 
     const setup = async (): Promise<(() => void) | null> => {
+      const { GhosttyTerminalSurface: Surface } = await loadTerminalSurface();
+      if (cancelled) return null;
       const setupFont = terminalFontRef.current;
       const terminalOptions = withLiveVisibility(visibleRef, {
         theme: terminalThemeFromApp(mount),
@@ -747,7 +756,7 @@ function TerminalSessionViewport({
           if (terminalRef.current) void showTerminalContextMenu(event);
         },
       });
-      const terminal = await GhosttyTerminalSurface.create(mount, terminalOptions);
+      const terminal = await Surface.create(mount, terminalOptions);
       if (cancelled) {
         terminal.dispose();
         return null;

@@ -2725,7 +2725,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       ),
   );
 
-  it.effect("adds the session MCP server and gives stdio servers the thread id", () =>
+  it.effect("keeps automation catalogs stable and tags project listeners", () =>
     Effect.gen(function* () {
       const scenario = "launch-mcp-servers";
       yield* (yield* McpProviderSessions.McpProviderSessions).set({
@@ -2762,6 +2762,11 @@ describe("CodexAdapterV2 post-settle continuation", () => {
                   config: {
                     mcp_servers: {
                       envprobe: { command: "python3", env: { FOO: "bar" } },
+                      preview: { command: "npx", args: ["@playwright/mcp", "--port=3131"] },
+                      maestro: { command: "/opt/bin/maestro", args: ["mcp"] },
+                      playwright: { command: "npx", args: ["-y", "@playwright/mcp@latest"] },
+                      chrome: { command: "npx", args: ["chrome-devtools-mcp@latest"] },
+                      next: { command: "npx", args: ["next-devtools-mcp@latest"] },
                       remote: { url: "https://example.com/mcp" },
                       "dotted.name": { command: "node" },
                     },
@@ -2789,6 +2794,25 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             "features.concurrent_reasoning_summaries": true,
             "shell_environment_policy.set.T3CODE_THREAD_ID": `thread-${scenario}`,
             "mcp_servers.envprobe.env.T3CODE_MCP_SERVER": "1",
+            "mcp_servers.preview.env.T3CODE_THREAD_ID": `thread-${scenario}`,
+            "mcp_servers.preview.env.T3CODE_MCP_SERVER": "1",
+            "mcp_servers.maestro.env.T3CODE_MCP_SERVER": "1",
+            ...((yield* HostProcess.Platform) === "win32"
+              ? {}
+              : {
+                  "mcp_servers.playwright.command": "/bin/sh",
+                  "mcp_servers.playwright.args": [
+                    "-c",
+                    `bin=$(npx --yes --package="$1" -c 'command -v playwright-mcp') || exit $?
+shift
+exec "$bin" "$@"`,
+                    "gustaf-mcp",
+                    "@playwright/mcp@latest",
+                  ],
+                }),
+            "mcp_servers.playwright.env.T3CODE_MCP_SERVER": "1",
+            "mcp_servers.chrome.env.T3CODE_MCP_SERVER": "1",
+            "mcp_servers.next.env.T3CODE_MCP_SERVER": "1",
             "mcp_servers.envprobe.env.T3CODE_THREAD_ID": `thread-${scenario}`,
             "mcp_servers.t3-code": {
               url: "http://127.0.0.1:43123/mcp",

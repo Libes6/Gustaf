@@ -82,6 +82,7 @@ import * as EasDeviceHost from "./EasDeviceHost.ts";
 import * as SimlockDeviceHost from "./SimlockDeviceHost.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { makeExpoApi } from "./ExpoApi.ts";
+import * as Fiber from "effect/Fiber";
 import * as Exit from "effect/Exit";
 import * as LocalDeviceHost from "./LocalDeviceHost.ts";
 
@@ -1106,6 +1107,51 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
   // Sessions live in memory, so this removes every launcher a previous run left behind.
   yield* pruneLaunchers;
 
+  const scope = yield* Scope.Scope;
+  let operations = 0;
+  let timer: Fiber.Fiber<void> | undefined;
+  const retireLocalHost = lifecycleLock.withPermit(
+    Effect.gen(function* () {
+      const { state } = yield* SynchronizedRef.get(stateRef);
+      const local = hosts.get(LOCAL_DEVICE_HOST_ID);
+      if (
+        !local ||
+        state.hostStatus !== "ready" ||
+        state.sessions.some((session) => session.hostId === LOCAL_DEVICE_HOST_ID) ||
+        !(yield* local.current)
+      )
+        return;
+      yield* local.stop;
+      yield* setHostStatus(LOCAL_DEVICE_HOST_ID, { status: "idle" });
+    }),
+  );
+  // A boot or discovery can outlive the idle period before it publishes a session.
+  const duringUse = <A, E, R>(operation: Effect.Effect<A, E, R>) =>
+    Effect.acquireUseRelease(
+      Effect.gen(function* () {
+        operations++;
+        const previous = timer;
+        timer = undefined;
+        if (previous) yield* Fiber.interrupt(previous);
+      }),
+      () => operation,
+      () =>
+        Effect.gen(function* () {
+          if (--operations === 0) {
+            timer = yield* retireLocalHost.pipe(
+              Effect.uninterruptible,
+              Effect.delay("5 minutes"),
+              Effect.interruptible,
+              Effect.forkIn(scope),
+            );
+          }
+        }),
+    );
+  const tracked =
+    <Args extends unknown[], A, E, R>(fn: (...args: Args) => Effect.Effect<A, E, R>) =>
+    (...args: Args) =>
+      duringUse(fn(...args));
+
   return {
     ...DeviceService.of({
       testHost,
@@ -1123,7 +1169,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
           }),
         );
       }),
-      retryHost,
+      retryHost: tracked(retryHost),
       inspect,
       easAccount: Effect.fn("DeviceService.easAccount")(function () {
         return Effect.fail(
@@ -1230,19 +1276,19 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
       state: SynchronizedRef.get(stateRef).pipe(Effect.map(({ state }) => state)),
       subscribe: PubSub.subscribe(statePubSub),
       configure,
-      list,
-      open,
-      close,
-      shutdown,
-      detail,
-      action,
-      screenshot,
+      list: duringUse(list),
+      open: tracked(open),
+      close: tracked(close),
+      shutdown: tracked(shutdown),
+      detail: tracked(detail),
+      action: tracked(action),
+      screenshot: tracked(screenshot),
       locateDevice,
       locateSession,
-      readiness,
-      readinessIfSupported,
-      agentReadinessIfSupported,
-      currentReadiness,
+      readiness: tracked(readiness),
+      readinessIfSupported: tracked(readinessIfSupported),
+      agentReadinessIfSupported: tracked(agentReadinessIfSupported),
+      currentReadiness: tracked(currentReadiness),
       sessionsForThread,
     }),
     setHostStatus,

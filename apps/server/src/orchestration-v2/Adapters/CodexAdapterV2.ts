@@ -1717,25 +1717,95 @@ export const makeCodexMcpServingGate = (
   );
 };
 
-/** Names of the stdio MCP servers in a `config/read` config, the ones Codex starts per thread. */
-function codexStdioMcpServerNames(mcpServers: unknown): ReadonlyArray<string> {
+interface StdioServer {
+  readonly name: string;
+  readonly threadScoped: boolean;
+  readonly launchArgs?: readonly string[] | undefined;
+}
+
+// These clients connect to tools outside the project. Their internal listeners are not project previews.
+function isAutomationClient(command: string, args: unknown): boolean {
+  const executable = command
+    .split(/[\\/]/)
+    .at(-1)
+    ?.replace(/\.cmd$/i, "");
+  if (
+    !Array.isArray(args) ||
+    args.some((arg) => typeof arg === "string" && /^--port(?:=|$)/.test(arg))
+  )
+    return false;
+  if (executable === "maestro") return args[0] === "mcp";
+  if (executable !== "npx") return false;
+  const pkg = args.find((arg) => arg !== "-y" && arg !== "--yes");
+  return (
+    typeof pkg === "string" &&
+    /^(?:@playwright\/mcp|chrome-devtools-mcp|next-devtools-mcp)(?:@[^/]+)?$/.test(pkg)
+  );
+}
+
+// Let npm resolve the requested version, then replace the shell with the actual stdio server.
+function directAutomationArgs(command: string, args: unknown) {
+  if (
+    command !== "npx" ||
+    !Array.isArray(args) ||
+    !args.every((arg): arg is string => typeof arg === "string") ||
+    (args[0] !== "-y" && args[0] !== "--yes")
+  )
+    return;
+  const spec = args[1];
+  const pkg = spec?.replace(/@(?:latest|\d+\.\d+\.\d+)$/, "");
+  if (
+    !spec ||
+    (pkg !== "@playwright/mcp" && pkg !== "chrome-devtools-mcp" && pkg !== "next-devtools-mcp")
+  )
+    return;
+  const bin = pkg === "@playwright/mcp" ? "playwright-mcp" : pkg;
+  return [
+    "-c",
+    `bin=$(npx --yes --package="$1" -c 'command -v ${bin}') || exit $?
+shift
+exec "$bin" "$@"`,
+    "gustaf-mcp",
+    spec,
+    ...args.slice(2),
+  ];
+}
+
+function codexStdioMcpServers(
+  mcpServers: unknown,
+  platform: NodeJS.Platform,
+): ReadonlyArray<StdioServer> {
   if (mcpServers === null || typeof mcpServers !== "object") return [];
-  return Object.entries(mcpServers)
-    .filter(
-      ([name, server]) =>
-        // Codex splits config override keys on every dot.
-        !name.includes(".") &&
-        server !== null &&
-        typeof server === "object" &&
-        typeof Reflect.get(server, "command") === "string",
+  return Object.entries(mcpServers).flatMap(([name, server]: [string, unknown]) => {
+    // Codex splits config override keys on every dot.
+    if (
+      name.includes(".") ||
+      !server ||
+      typeof server !== "object" ||
+      !("command" in server) ||
+      typeof server.command !== "string"
     )
-    .map(([name]) => name);
+      return [];
+    return [
+      {
+        name,
+        launchArgs:
+          platform === "win32"
+            ? undefined
+            : directAutomationArgs(server.command, "args" in server ? server.args : undefined),
+        threadScoped: !isAutomationClient(
+          server.command,
+          "args" in server ? server.args : undefined,
+        ),
+      },
+    ];
+  });
 }
 
 function codexThreadRuntimeParams(input: {
   readonly threadId: ThreadId | null;
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
-  readonly stdioMcpServers?: ReadonlyArray<string>;
+  readonly stdioMcpServers?: ReadonlyArray<StdioServer>;
   readonly modelSelection?: { readonly model: string };
   readonly runtimePolicy?: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
 }): {
@@ -1783,8 +1853,17 @@ function codexThreadRuntimeParams(input: {
             [`shell_environment_policy.set.${PortScanner.AGENT_THREAD_ENV}`]: input.threadId,
             // Codex starts the user's stdio MCP servers per thread, outside the shell policy.
             ...Object.fromEntries(
-              (input.stdioMcpServers ?? []).flatMap((name) => [
-                [`mcp_servers.${name}.env.${PortScanner.AGENT_THREAD_ENV}`, input.threadId],
+              (input.stdioMcpServers ?? []).flatMap(({ name, threadScoped, launchArgs }) => [
+                ...(launchArgs
+                  ? [
+                      [`mcp_servers.${name}.command`, "/bin/sh"],
+                      [`mcp_servers.${name}.args`, launchArgs],
+                    ]
+                  : []),
+                // Codex hashes env into its tool catalog identity, including on a warm resume.
+                ...(threadScoped
+                  ? [[`mcp_servers.${name}.env.${PortScanner.AGENT_THREAD_ENV}`, input.threadId]]
+                  : []),
                 [`mcp_servers.${name}.env.${PortScanner.MCP_SERVER_ENV}`, "1"],
               ]),
             ),
@@ -2375,10 +2454,14 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 includeLayers: false,
               }),
             ),
-            Effect.map((response) => codexStdioMcpServerNames(response.config.mcp_servers)),
+            Effect.flatMap((response) =>
+              Effect.map(HostProcess.Platform, (platform) =>
+                codexStdioMcpServers(response.config.mcp_servers, platform),
+              ),
+            ),
             Effect.catch(() =>
               Effect.logDebug("Codex config read failed.").pipe(
-                Effect.as<ReadonlyArray<string>>([]),
+                Effect.as<ReadonlyArray<StdioServer>>([]),
               ),
             ),
             withAppServerDeadline("config/read"),

@@ -771,6 +771,9 @@ export class GhosttyTerminalSurface {
       this.clearHoveredLink();
       this.linkRowStability = [];
       this.cancelRender();
+      // fit() restores the backing store from the terminal core on reveal.
+      this.canvas.width = 0;
+      this.canvas.height = 0;
       this.setSelectionAutoscroll(0);
       return;
     }

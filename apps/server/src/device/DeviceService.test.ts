@@ -449,6 +449,28 @@ const fixture = Effect.fn("fixture")(function* (
   };
 });
 
+it.effect("retires idle local tools, wakes on demand and protects open devices", () =>
+  Effect.gen(function* () {
+    const { service, starts } = yield* fixture();
+    yield* service.configure({ enabled: true });
+    yield* service.list;
+    yield* TestClock.adjust("4 minutes");
+    expect(starts).not.toContain("stop");
+    yield* service.list;
+    yield* TestClock.adjust("5 minutes");
+    expect(starts.at(-1)).toBe("stop");
+    expect((yield* service.state).hostStatus).toBe("idle");
+    yield* service.open({
+      threadId: ThreadId.make("keep"),
+      deviceId: "Pixel_API_35",
+      platform: "android",
+    });
+    yield* TestClock.adjust("6 minutes");
+    expect(starts.at(-1)).toBe("start");
+    expect((yield* service.state).sessions).toHaveLength(1);
+  }),
+);
+
 describe("device setup consent", () => {
   it.effect("exposes daemon startup diagnostics through agent readiness and host status", () =>
     Effect.gen(function* () {

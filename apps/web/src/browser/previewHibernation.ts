@@ -4,7 +4,7 @@ import { useShallow } from "zustand/react/shallow";
 import { useActiveBrowserRecordingTabIds } from "./browserRecording";
 import { useBrowserSurfaceStore } from "./browserSurfaceStore";
 
-export const PREVIEW_HIBERNATE_AFTER_MS = 10 * 60_000;
+export const PREVIEW_HIBERNATE_AFTER_MS = 5 * 60_000;
 const CHECK_INTERVAL_MS = 60_000;
 
 export interface HibernationCandidate {

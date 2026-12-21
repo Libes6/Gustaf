@@ -274,6 +274,22 @@ describe("GhosttyTerminalSurface visibility", () => {
     vi.restoreAllMocks();
   });
 
+  it("releases hidden canvas pixels and redraws output received while hidden", async () => {
+    const harness = createHarness();
+    const surface = await harness.create();
+    harness.flushFrame();
+    const width = harness.canvas.width;
+    expect(width).toBeGreaterThan(0);
+    surface.setVisible(false);
+    expect(harness.canvas.width).toBe(0);
+    surface.write("hidden output");
+    surface.setVisible(true);
+    harness.flushFrame();
+    expect(harness.canvas.width).toBe(width);
+    surface.selectAll();
+    expect(surface.getSelection()).toContain("hidden output");
+  });
+
   it("preserves shell Ctrl+A and ordinary application navigation", async () => {
     vi.stubGlobal("navigator", { platform: "Linux x86_64" });
     const harness = createHarness();

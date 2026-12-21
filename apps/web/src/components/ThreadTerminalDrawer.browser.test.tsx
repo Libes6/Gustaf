@@ -270,13 +270,18 @@ function setup(originalStatus: "starting" | "exited" = "exited") {
   return { original, other };
 }
 
+async function finishSurfaceLoad() {
+  await vi.dynamicImportSettled();
+  await act(async () => {
+    fixture.pendingSurfaces.shift()?.();
+  });
+}
+
 it("drops input until the shell runs instead of failing a write for every key", async () => {
   const { original } = setup("starting");
   fixture.setSession(original, "closed", 0);
   await using _screen = await render(<Drawer threadRef={original} onCloseTerminal={() => {}} />);
-  await act(async () => {
-    fixture.pendingSurfaces.shift()?.();
-  });
+  await finishSurfaceLoad();
   const clearShortcut = () => new KeyboardEvent("keydown", { key: "l", ctrlKey: true });
   fixture.typeIntoSurface?.("before attach");
   fixture.pressKey?.(clearShortcut());
@@ -304,9 +309,7 @@ it("closes an exited terminal on its own thread after navigating to one reusing 
   );
   using _timers = fakeTimers();
   // The exit is seen once the surface loads, and its close waits for the next task.
-  await act(async () => {
-    fixture.pendingSurfaces.shift()?.();
-  });
+  await finishSurfaceLoad();
   await screen.rerender(<Drawer threadRef={other} onCloseTerminal={onCloseTerminal} />);
   await act(async () => {
     vi.runOnlyPendingTimers();
@@ -330,9 +333,7 @@ it("hands thread navigation shortcuts from a focused terminal back to the app", 
       ])}
     />,
   );
-  await act(async () => {
-    fixture.pendingSurfaces.shift()?.();
-  });
+  await finishSurfaceLoad();
   const terminalHandles = (key: string, code: string, shiftKey = true) =>
     fixture.surfaceOptions
       .at(-1)!
@@ -374,9 +375,7 @@ it("only activates terminal paths confirmed to exist on their environment", asyn
       <Drawer threadRef={threadRef} onCloseTerminal={() => {}} />
     </AppAtomRegistryProvider>,
   );
-  await act(async () => {
-    fixture.pendingSurfaces.shift()?.();
-  });
+  await finishSurfaceLoad();
   const canActivate = (text: string) => fixture.surfaceOptions.at(-1)!.canActivateLink!(text);
   const validate = (text: string) => fixture.surfaceOptions.at(-1)!.validateLink!(text);
   const hover = (text: string | null) =>
@@ -421,9 +420,7 @@ it("only activates terminal paths confirmed to exist on their environment", asyn
       <Drawer threadRef={threadRef} cwd="/home/alice/project" onCloseTerminal={() => {}} />
     </AppAtomRegistryProvider>,
   );
-  await act(async () => {
-    fixture.pendingSurfaces.shift()?.();
-  });
+  await finishSurfaceLoad();
   expect(await validate("~/notes.ts:5:2")).toBe(true);
   await hover("~/notes.ts:5:2");
   expect(canActivate("~/notes.ts:5:2")).toBe(true);
@@ -437,9 +434,7 @@ it("drops the rest of a split paste when the shell restarts mid-paste", async ()
       settleWrite = () => resolve({ _tag: "Success" });
     });
   await using _screen = await render(<Drawer threadRef={threadRef} onCloseTerminal={() => {}} />);
-  await act(async () => {
-    fixture.pendingSurfaces.shift()?.();
-  });
+  await finishSurfaceLoad();
   fixture.typeIntoSurface?.("p".repeat(70_000));
   await act(async () => {
     fixture.sessionEvent(threadRef, "restarted");
@@ -465,9 +460,7 @@ it.each([
         };
       });
     await using _screen = await render(<Drawer threadRef={threadRef} onCloseTerminal={() => {}} />);
-    await act(async () => {
-      fixture.pendingSurfaces.shift()?.();
-    });
+    await finishSurfaceLoad();
     const large = `\x1b[200~${"p".repeat(70_000)}\x1b[201~`;
     fixture.typeIntoSurface?.(large);
     await act(async () => {
@@ -499,9 +492,7 @@ it("closes an interrupted paste after disposal before input from a remounted vie
       };
     });
   await using screen = await render(<Drawer threadRef={threadRef} onCloseTerminal={() => {}} />);
-  await act(async () => {
-    fixture.pendingSurfaces.shift()?.();
-  });
+  await finishSurfaceLoad();
   const large = `\x1b[200~${"p".repeat(70_000)}\x1b[201~`;
   fixture.typeIntoSurface?.(large);
   fixture.typeIntoSurface?.("stale");
@@ -510,9 +501,7 @@ it("closes an interrupted paste after disposal before input from a remounted vie
     settleWrite();
   });
   await screen.rerender(<Drawer threadRef={threadRef} onCloseTerminal={() => {}} />);
-  await act(async () => {
-    fixture.pendingSurfaces.shift()?.();
-  });
+  await finishSurfaceLoad();
   await act(async () => {
     fixture.typeIntoSurface?.("after");
   });
@@ -532,9 +521,7 @@ it("resends a failed resize once in each writable session", async () => {
     });
   };
   await using _screen = await render(<Drawer threadRef={threadRef} onCloseTerminal={() => {}} />);
-  await act(async () => {
-    fixture.pendingSurfaces.shift()?.();
-  });
+  await finishSurfaceLoad();
   await act(async () => {
     fixture.reportedSize = { cols: 57, rows: 41 };
     fixture.surfaceOptions.at(-1)!.onResize(57, 41);
