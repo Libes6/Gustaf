@@ -2771,7 +2771,20 @@ describe("CodexAdapterV2 post-settle continuation", () => {
                       "dotted.name": { command: "node" },
                     },
                   },
-                  origins: {},
+                  origins: {
+                    "mcp_servers.maestro.command": {
+                      name: { type: "user", file: "/home/test/config.toml" },
+                      version: "1",
+                    },
+                    "mcp_servers.playwright.command": {
+                      name: { type: "user", file: "/home/test/config.toml" },
+                      version: "1",
+                    },
+                    "mcp_servers.playwright.args.1": {
+                      name: { type: "project", dotCodexFolder: "/workspace/.codex" },
+                      version: "1",
+                    },
+                  },
                 },
               },
             },
@@ -2784,6 +2797,19 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             if (method === "thread/start") requests.push(params);
           }),
       );
+      const [request] = requests;
+      assert.isDefined(request);
+      if (
+        !request ||
+        typeof request !== "object" ||
+        !("config" in request) ||
+        !request.config ||
+        typeof request.config !== "object"
+      )
+        assert.fail("Missing thread config");
+      const cwd = Reflect.get(request.config, "mcp_servers.maestro.cwd");
+      if ((yield* HostProcess.Platform) !== "win32")
+        assert.match(cwd, /\/mcp-automation\/maestro$/);
       assert.deepEqual(requests, [
         {
           cwd: "/workspace",
@@ -2800,6 +2826,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             ...((yield* HostProcess.Platform) === "win32"
               ? {}
               : {
+                  "mcp_servers.maestro.cwd": cwd,
                   "mcp_servers.playwright.command": "/bin/sh",
                   "mcp_servers.playwright.args": [
                     "-c",
@@ -2956,6 +2983,25 @@ exec "$bin" "$@"`,
         Effect.provide(Logger.layer([logger], { mergeWithExisting: false })),
       );
     });
+
+    it.effect("waits for overlapping cold catalogs and releases missing notifications once", () =>
+      Effect.gen(function* () {
+        const gate = CodexAdapterV2.makeAutomationCatalogGate();
+        yield* gate.enter(["maestro", "chrome"]);
+        yield* gate.enter(["next"]);
+        const waiting = yield* gate.enter(["maestro", "chrome"]).pipe(Effect.forkScoped);
+        yield* TestClock.adjust("1 second");
+        yield* gate.settle("maestro");
+        yield* gate.enter(["maestro"]);
+        assert.isUndefined(waiting.pollUnsafe());
+        yield* gate.settle("chrome");
+        yield* Fiber.join(waiting);
+        const missing = yield* gate.enter(["next"]).pipe(Effect.forkScoped);
+        yield* TestClock.adjust("10 seconds");
+        yield* Fiber.join(missing);
+        yield* gate.enter(["next"]);
+      }),
+    );
 
     it.effect("stops waiting after the first timeout", () => {
       const warnings: Array<unknown> = [];

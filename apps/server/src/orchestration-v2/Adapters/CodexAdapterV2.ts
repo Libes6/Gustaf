@@ -1717,9 +1717,39 @@ export const makeCodexMcpServingGate = (
   );
 };
 
+// Two simultaneous cold starts both spawn a process before Codex has cached tools/list.
+// Only overlapping clients wait, and only on the first discovery in this app-server.
+export function makeAutomationCatalogGate() {
+  const catalogs = new Map<string, Deferred.Deferred<void>>();
+  const settle = (name: string) => {
+    const catalog = catalogs.get(name);
+    return catalog ? Deferred.succeed(catalog, undefined).pipe(Effect.asVoid) : Effect.void;
+  };
+  const enter = (names: readonly string[]) =>
+    Effect.suspend(() => {
+      const pending: string[] = [];
+      for (const name of names) {
+        const catalog = catalogs.get(name);
+        if (!catalog) catalogs.set(name, Deferred.makeUnsafe<void>());
+        else if (!Deferred.isDoneUnsafe(catalog)) pending.push(name);
+      }
+      if (!pending.length) return Effect.void;
+      return Effect.forEach(pending, (name) => Deferred.await(catalogs.get(name)!), {
+        discard: true,
+      }).pipe(
+        Effect.timeoutOrElse({
+          duration: CODEX_THREAD_CONFIG.mcp_optional_startup_grace_ms,
+          orElse: () => Effect.forEach(pending, settle, { discard: true }),
+        }),
+      );
+    });
+  return { enter, settle };
+}
+
 interface StdioServer {
   readonly name: string;
   readonly threadScoped: boolean;
+  readonly automationCwd?: string | undefined;
   readonly launchArgs?: readonly string[] | undefined;
 }
 
@@ -1771,9 +1801,31 @@ exec "$bin" "$@"`,
   ];
 }
 
+// Codex keys the stdio tool catalog by the workspace when cwd is omitted.
+// Only global clients with no project-relative inputs can use a stable launch directory.
+function globalAutomationClient(command: string, args: unknown) {
+  if (!Array.isArray(args)) return false;
+  if (/^\/.*\/maestro$/.test(command)) return args.length === 1 && args[0] === "mcp";
+  if (command !== "npx" || (args[0] !== "-y" && args[0] !== "--yes")) return false;
+  if (args[1] === "@playwright/mcp@latest" || args[1] === "next-devtools-mcp@latest")
+    return args.length === 2;
+  return (
+    args[1] === "chrome-devtools-mcp@latest" &&
+    (args.length === 2 ||
+      (args.length === 6 &&
+        args[2] === "--channel" &&
+        args[3] === "stable" &&
+        args[4] === "--userDataDir" &&
+        typeof args[5] === "string" &&
+        args[5].startsWith("/")))
+  );
+}
+
 function codexStdioMcpServers(
   mcpServers: unknown,
   platform: NodeJS.Platform,
+  origins: Readonly<Record<string, { readonly name: { readonly type: string } }>>,
+  stateDir: string,
 ): ReadonlyArray<StdioServer> {
   if (mcpServers === null || typeof mcpServers !== "object") return [];
   return Object.entries(mcpServers).flatMap(([name, server]: [string, unknown]) => {
@@ -1786,17 +1838,25 @@ function codexStdioMcpServers(
       typeof server.command !== "string"
     )
       return [];
+    const args = "args" in server ? server.args : undefined;
+    const prefix = `mcp_servers.${name}.`;
+    const globalClient =
+      platform !== "win32" &&
+      /^[a-zA-Z0-9_-]+$/.test(name) &&
+      !("enabled" in server && server.enabled === false) &&
+      globalAutomationClient(server.command, args) &&
+      !["cwd", "env", "env_vars"].some((key) => key in server) &&
+      (!("environment_id" in server) || server.environment_id === "local") &&
+      origins[prefix + "command"]?.name.type === "user" &&
+      Object.entries(origins).every(
+        ([key, layer]) => !key.startsWith(prefix) || layer.name.type === "user",
+      );
     return [
       {
         name,
-        launchArgs:
-          platform === "win32"
-            ? undefined
-            : directAutomationArgs(server.command, "args" in server ? server.args : undefined),
-        threadScoped: !isAutomationClient(
-          server.command,
-          "args" in server ? server.args : undefined,
-        ),
+        automationCwd: globalClient ? `${stateDir}/mcp-automation/${name}` : undefined,
+        launchArgs: platform === "win32" ? undefined : directAutomationArgs(server.command, args),
+        threadScoped: !isAutomationClient(server.command, args),
       },
     ];
   });
@@ -1853,19 +1913,22 @@ function codexThreadRuntimeParams(input: {
             [`shell_environment_policy.set.${PortScanner.AGENT_THREAD_ENV}`]: input.threadId,
             // Codex starts the user's stdio MCP servers per thread, outside the shell policy.
             ...Object.fromEntries(
-              (input.stdioMcpServers ?? []).flatMap(({ name, threadScoped, launchArgs }) => [
-                ...(launchArgs
-                  ? [
-                      [`mcp_servers.${name}.command`, "/bin/sh"],
-                      [`mcp_servers.${name}.args`, launchArgs],
-                    ]
-                  : []),
-                // Codex hashes env into its tool catalog identity, including on a warm resume.
-                ...(threadScoped
-                  ? [[`mcp_servers.${name}.env.${PortScanner.AGENT_THREAD_ENV}`, input.threadId]]
-                  : []),
-                [`mcp_servers.${name}.env.${PortScanner.MCP_SERVER_ENV}`, "1"],
-              ]),
+              (input.stdioMcpServers ?? []).flatMap(
+                ({ name, threadScoped, launchArgs, automationCwd }) => [
+                  ...(automationCwd ? [[`mcp_servers.${name}.cwd`, automationCwd]] : []),
+                  ...(launchArgs
+                    ? [
+                        [`mcp_servers.${name}.command`, "/bin/sh"],
+                        [`mcp_servers.${name}.args`, launchArgs],
+                      ]
+                    : []),
+                  // Codex hashes env into its tool catalog identity, including on a warm resume.
+                  ...(threadScoped
+                    ? [[`mcp_servers.${name}.env.${PortScanner.AGENT_THREAD_ENV}`, input.threadId]]
+                    : []),
+                  [`mcp_servers.${name}.env.${PortScanner.MCP_SERVER_ENV}`, "1"],
+                ],
+              ),
             ),
           }),
       ...(t3Server === undefined
@@ -2445,6 +2508,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 },
               }),
             );
+        const automationCatalogs = makeAutomationCatalogGate();
         // Read per thread: a workspace's project config can add its own servers.
         const readStdioMcpServers = (cwd: string | null | undefined) =>
           ensureInitialized.pipe(
@@ -2456,7 +2520,24 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             ),
             Effect.flatMap((response) =>
               Effect.map(HostProcess.Platform, (platform) =>
-                codexStdioMcpServers(response.config.mcp_servers, platform),
+                codexStdioMcpServers(
+                  response.config.mcp_servers,
+                  platform,
+                  response.origins,
+                  serverConfig.stateDir,
+                ),
+              ),
+            ),
+            Effect.flatMap((servers) =>
+              Effect.forEach(servers, (server) =>
+                server.automationCwd
+                  ? fileSystem
+                      .makeDirectory(server.automationCwd, { recursive: true, mode: 0o700 })
+                      .pipe(
+                        Effect.as(server),
+                        Effect.orElseSucceed(() => ({ ...server, automationCwd: undefined })),
+                      )
+                  : Effect.succeed(server),
               ),
             ),
             Effect.catch(() =>
@@ -2465,6 +2546,11 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               ),
             ),
             withAppServerDeadline("config/read"),
+            Effect.tap((servers) =>
+              automationCatalogs.enter(
+                servers.flatMap((server) => (server.automationCwd ? [server.name] : [])),
+              ),
+            ),
           );
         const now = yield* DateTime.now;
         const session = providerSession({
@@ -5522,6 +5608,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         yield* client.handleServerNotification("mcpServer/startupStatus/updated", (payload) =>
           Effect.gen(function* () {
             if (payload.threadId == null) return;
+            if (payload.status !== "starting") yield* automationCatalogs.settle(payload.name);
             const starting = startingMcpServers.get(payload.threadId) ?? new Set<string>();
             if (payload.status === "starting") starting.add(payload.name);
             else starting.delete(payload.name);
