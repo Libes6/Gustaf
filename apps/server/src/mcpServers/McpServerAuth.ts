@@ -296,6 +296,7 @@ const make = Effect.gen(function* () {
             Effect.mapError(() => authError("The sign-in could not be saved on this environment.")),
           );
         logins.set(id, login);
+        refreshing.delete(id);
         if (options?.bump === true) bump(id);
         return true;
       }),
@@ -399,29 +400,33 @@ const make = Effect.gen(function* () {
     const stale = options?.force === true || refreshDue(login, now);
     if (!stale || login.refreshToken === undefined) return validToken(login, url, now);
     const refreshed = yield* Effect.uninterruptible(
-      Effect.gen(function* () {
-        const existing = refreshing.get(id);
-        if (existing !== undefined) return existing;
-        const pendingRefresh = Deferred.makeUnsafe<void>();
-        refreshing.set(id, pendingRefresh);
-        // Register and fork atomically so cancellation cannot strand the other callers.
-        yield* refresh(id, login, revisions.get(id) ?? 0).pipe(
-          Effect.tapError(() =>
-            Effect.logWarning("MCP server token could not be refreshed", { mcpServerId: id }),
-          ),
-          Effect.ignore,
-          Effect.interruptible,
-          Effect.ensuring(
-            Effect.sync(() => refreshing.delete(id)).pipe(
-              Effect.andThen(Deferred.succeed(pendingRefresh, undefined)),
+      writes.withLock(
+        id,
+        Effect.gen(function* () {
+          if (logins.get(id) !== login) return undefined;
+          const existing = refreshing.get(id);
+          if (existing !== undefined) return existing;
+          const pendingRefresh = Deferred.makeUnsafe<void>();
+          refreshing.set(id, pendingRefresh);
+          // Register and fork atomically so cancellation cannot strand the other callers.
+          yield* refresh(id, login, revisions.get(id) ?? 0).pipe(
+            Effect.tapError(() =>
+              Effect.logWarning("MCP server token could not be refreshed", { mcpServerId: id }),
             ),
-          ),
-          Effect.forkIn(serviceScope),
-        );
-        return pendingRefresh;
-      }),
+            Effect.ignore,
+            Effect.interruptible,
+            Effect.ensuring(
+              Effect.sync(() => {
+                if (refreshing.get(id) === pendingRefresh) refreshing.delete(id);
+              }).pipe(Effect.andThen(Deferred.succeed(pendingRefresh, undefined))),
+            ),
+            Effect.forkIn(serviceScope),
+          );
+          return pendingRefresh;
+        }),
+      ),
     );
-    yield* Deferred.await(refreshed);
+    if (refreshed) yield* Deferred.await(refreshed);
     const finishedAt = yield* Clock.currentTimeMillis;
     return validToken(logins.get(id), url, finishedAt);
   });
@@ -721,6 +726,7 @@ const make = Effect.gen(function* () {
           Effect.andThen(
             Effect.sync(() => {
               logins.set(id, null);
+              refreshing.delete(id);
               bump(id);
               for (const [state, entry] of pending) if (entry.id === id) pending.delete(state);
             }),

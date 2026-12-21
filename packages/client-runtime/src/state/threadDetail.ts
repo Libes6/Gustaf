@@ -41,7 +41,10 @@ import {
   type PendingThreadRequests,
 } from "./threadRequests.ts";
 import { arrayElementsEqual, parseThreadKey, threadKey } from "./entities.ts";
-import { getProjectionArrayReplacementIndex } from "./orchestrationV2Projection.ts";
+import {
+  getProjectionArrayReplacementIndex,
+  replaceProjectionArrayItem,
+} from "./orchestrationV2Projection.ts";
 
 const EMPTY_VISIBLE_TURN_ITEMS: OrchestrationV2ThreadProjection["visibleTurnItems"] = Object.freeze(
   [],
@@ -148,13 +151,41 @@ function toThreadStructureThread(thread: AppThread): ThreadStructureThread {
   return structure;
 }
 
-function toThreadStructure(projection: OrchestrationV2ThreadProjection): ThreadStructure {
+function toStructureArray<T, S>(
+  source: ReadonlyArray<T>,
+  previousSource: ReadonlyArray<T> | undefined,
+  held: ReadonlyArray<S> | undefined,
+  convert: (item: T) => S,
+): ReadonlyArray<S> {
+  if (previousSource === undefined || held === undefined) return source.map(convert);
+  if (source === previousSource) return held;
+  const index = getProjectionArrayReplacementIndex(previousSource, source);
+  return index === undefined
+    ? source.map(convert)
+    : replaceProjectionArrayItem(held, index, convert(source[index]!));
+}
+
+function toThreadStructure(
+  projection: OrchestrationV2ThreadProjection,
+  previousProjection: OrchestrationV2ThreadProjection | null,
+  held: ThreadStructure | undefined,
+): ThreadStructure {
   const { updatedAt: _updatedAt, ...structure } = projection;
   return {
     ...structure,
     thread: toThreadStructureThread(projection.thread),
-    turnItems: projection.turnItems.map(toThreadStructureTurnItem),
-    visibleTurnItems: projection.visibleTurnItems.map(toThreadStructureVisibleTurnItem),
+    turnItems: toStructureArray(
+      projection.turnItems,
+      previousProjection?.turnItems,
+      held?.turnItems,
+      toThreadStructureTurnItem,
+    ),
+    visibleTurnItems: toStructureArray(
+      projection.visibleTurnItems,
+      previousProjection?.visibleTurnItems,
+      held?.visibleTurnItems,
+      toThreadStructureVisibleTurnItem,
+    ),
   };
 }
 
@@ -330,7 +361,7 @@ export function createEnvironmentThreadDetailAtoms<E>(
       ) {
         previous = {
           environmentId: next.environmentId,
-          projection: toThreadStructure(next.projection),
+          projection: toThreadStructure(next.projection, previousProjection, previous?.projection),
         };
       }
       // Comparing the latest projection lets consecutive replacements bypass history scans.

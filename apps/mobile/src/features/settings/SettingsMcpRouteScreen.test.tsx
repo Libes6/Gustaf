@@ -36,12 +36,12 @@ vi.mock("../../state/session", () => ({
   useEnvironmentScope: (environmentId: string, scope: string) =>
     !mocks.missingScopes.has(`${environmentId}:${scope}`),
 }));
-vi.mock("../../state/server", () => ({ serverEnvironment: { updateSettings: {} } }));
+vi.mock("../../state/server", () => ({ mobileMcp: {}, serverEnvironment: { updateSettings: {} } }));
 vi.mock("../../state/use-atom-command", () => ({
   useAtomCommand: () => mocks.updateSettings,
 }));
 vi.mock("../../components/ui/ScreenScrollView", () => ({ ScreenScrollView: Children }));
-vi.mock("../../components/ui/AppText", () => ({ AppText: Children }));
+vi.mock("../../components/ui/AppText", () => ({ AppTextInput: Children, AppText: Children }));
 vi.mock("../../components/ui/Button", () => ({
   Button: ({
     label,

@@ -16,7 +16,15 @@ import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import type * as Types from "effect/Types";
 import { AiError, McpProtocol, McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
-import { HttpBody, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import {
+  FetchHttpClient,
+  HttpClient,
+  HttpClientRequest,
+  HttpBody,
+  HttpRouter,
+  HttpServerRequest,
+  HttpServerResponse,
+} from "effect/http";
 import {
   AuthSessionId,
   ComputerUseError,
@@ -335,6 +343,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   );
   const mcpProviderSessions = yield* Effect.serviceOption(McpProviderSessions.McpProviderSessions);
   const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
+  const gatewayClient = yield* Effect.serviceOption(HttpClient.HttpClient);
   const decodeDriverKind = Schema.decodeUnknownOption(ProviderDriverKind);
   const codeModeOfThread = Effect.fn("McpHttpServer.codeModeOfThread")(function* (
     thread: McpInvocationContext.McpThreadCaller,
@@ -474,6 +483,81 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     if (request.headers.origin !== undefined) return HttpServerResponse.empty({ status: 403 });
     const admitted = yield* authenticateRequest(request);
     if (HttpServerResponse.isHttpServerResponse(admitted)) return admitted;
+    const gateway = Option.getOrUndefined(requestUrl(request))?.searchParams.get("gustafGateway");
+    if (gateway != null) {
+      const thread = admitted.thread;
+      const deny = HttpServerResponse.empty({ status: 403 });
+      if (
+        !thread ||
+        Option.isNone(mcpProviderSessions) ||
+        Option.isNone(projections) ||
+        Option.isNone(mcpUserServers) ||
+        !mcpUserServers.value.gatewayTarget ||
+        Option.isNone(gatewayClient)
+      )
+        return deny;
+      const session = yield* mcpProviderSessions.value.read(thread.threadId);
+      if (
+        !session?.gatewayUrls ||
+        !Object.hasOwn(session.gatewayUrls, gateway) ||
+        session.authorizationHeader !== request.headers.authorization
+      )
+        return deny;
+      const url = session.gatewayUrls[gateway];
+      if (!url) return deny;
+      const shell = yield* projections.value
+        .getThreadShell(thread.threadId)
+        .pipe(Effect.orElseSucceed(() => null));
+      const instance = Option.isSome(providerInstances)
+        ? yield* providerInstances.value
+            .getInstance(thread.providerInstanceId)
+            .pipe(Effect.orElseSucceed(() => undefined))
+        : undefined;
+      const driver =
+        instance?.driverKind ?? Option.getOrUndefined(decodeDriverKind(thread.providerInstanceId));
+      if (!shell || !driver) return deny;
+      const target = yield* mcpUserServers.value.gatewayTarget({
+        id: gateway,
+        url,
+        projectId: shell.projectId,
+        driver,
+        ...(shell.toolOverrides ? { toolOverrides: shell.toolOverrides } : {}),
+      });
+      if (target?.type !== "http" || target.url !== url) return deny;
+      const method = request.method;
+      if (method !== "POST" && method !== "GET" && method !== "DELETE") return deny;
+      const headers: Record<string, string> = {
+        ...target.headers,
+        accept: method === "GET" ? "text/event-stream" : "application/json, text/event-stream",
+      };
+      for (const key of ["mcp-session-id", "mcp-protocol-version", "last-event-id"]) {
+        const value = request.headers[key];
+        if (value) headers[key] = value;
+      }
+      const upstream = HttpClientRequest.make(method)(url, { headers });
+      const result = yield* gatewayClient.value
+        .execute(
+          method === "POST"
+            ? HttpClientRequest.bodyStream(upstream, request.stream, {
+                contentType: "application/json",
+              })
+            : upstream,
+        )
+        .pipe(
+          Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
+          Effect.option,
+        );
+      if (Option.isNone(result)) return HttpServerResponse.empty({ status: 502 });
+      const response = result.value;
+      const type = response.headers["content-type"]?.split(";")[0]?.trim().toLowerCase();
+      const sid = response.headers["mcp-session-id"];
+      const options = { status: response.status, headers: sid ? { "mcp-session-id": sid } : {} };
+      if (response.status === 204 || response.status === 202)
+        return HttpServerResponse.empty(options);
+      if (type !== "application/json" && type !== "text/event-stream")
+        return HttpServerResponse.empty({ status: response.status >= 400 ? response.status : 502 });
+      return HttpServerResponse.stream(response.stream, { ...options, contentType: type });
+    }
     if (yield* isUndefinedNotification(request)) return HttpServerResponse.empty({ status: 202 });
     const linkExpiresAt = admitted.client?.linkExpiresAt;
     return yield* httpEffect.pipe(

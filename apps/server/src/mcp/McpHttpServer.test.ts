@@ -6,6 +6,7 @@ import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  McpServerId,
   DeviceId,
   DeviceOperationError,
   EnvironmentId,
@@ -29,7 +30,14 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
 import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
-import { HttpBody, HttpClient, HttpClientRequest, HttpRouter, HttpServer } from "effect/http";
+import {
+  HttpClientResponse,
+  HttpBody,
+  HttpClient,
+  HttpClientRequest,
+  HttpRouter,
+  HttpServer,
+} from "effect/http";
 import * as NetAddress from "effect/net/NetAddress";
 
 import * as ProjectService from "../project/ProjectService.ts";
@@ -2084,6 +2092,7 @@ it.effect(
             }),
           ),
         );
+        const forwarded: string[] = [];
         const serverLayer = McpHttpServer.layerMcpTransport(codeModeRegistration).pipe(
           Layer.provide(ServerSettings.layerTest()),
           Layer.provide(
@@ -2104,7 +2113,37 @@ it.effect(
           Layer.provide(
             Layer.mergeAll(
               McpToolAccessTestkit.liveThreadsLayer,
+              Layer.succeed(
+                HttpClient.HttpClient,
+                HttpClient.make((req) =>
+                  Effect.sync(() => {
+                    forwarded.push(
+                      [
+                        req.url,
+                        req.headers.authorization,
+                        req.headers["mcp-session-id"],
+                        req.headers.cookie,
+                      ].join("|"),
+                    );
+                    return HttpClientResponse.fromWeb(req, Response.json({ ok: true }));
+                  }),
+                ),
+              ),
+              Layer.mock(McpProviderSessions.McpProviderSessions)({
+                read: () =>
+                  Effect.succeed({
+                    authorizationHeader: "Bearer codeModeOn",
+                    gatewayUrls: { remote: "https://remote.example/mcp" },
+                  } as never),
+              }),
               Layer.mock(McpUserServers.McpUserServers)({
+                gatewayTarget: ({ url }) =>
+                  Effect.succeed({
+                    type: "http" as const,
+                    id: McpServerId.make("remote"),
+                    url,
+                    headers: { authorization: "Bearer upstream" },
+                  }),
                 hasCodeModeServers: ({ projectId }) =>
                   Effect.succeed(projectId === "project-codeModeOn"),
               }),
@@ -2123,6 +2162,22 @@ it.effect(
           Layer.build,
         );
         const httpClient = yield* HttpClient.HttpClient;
+        const proxy = (token: string, id: string) =>
+          httpClient.post("/mcp?gustafGateway=" + id, {
+            headers: {
+              authorization: "Bearer " + token,
+              "mcp-session-id": "session",
+              cookie: "private=1",
+            },
+            body: HttpBody.text("{}", "application/json"),
+          });
+        expect((yield* proxy("outsideToken", "remote")).status).toBe(403);
+        expect((yield* proxy("codeModeOff", "remote")).status).toBe(403);
+        expect((yield* proxy("codeModeOn", "other")).status).toBe(403);
+        const proxied = yield* proxy("codeModeOn", "remote");
+        expect(proxied.status).toBe(200);
+        expect(yield* proxied.json).toEqual({ ok: true });
+        expect(forwarded).toEqual(["https://remote.example/mcp|Bearer upstream|session|"]);
         const listedTools = (token: string) =>
           Effect.gen(function* () {
             const headers = {

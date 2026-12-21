@@ -57,6 +57,7 @@ export interface McpProviderSessionConfig {
   /** True while a delegated task this thread started will wake it with its result. */
   readonly hasPendingWake?: Effect.Effect<boolean>;
   /** User MCP servers to start next to `t3-code`, already filtered for this provider. */
+  readonly gatewayUrls?: Readonly<Record<string, string>>;
   readonly userServers?: ReadonlyArray<McpUserServer>;
   /** Enabled user servers left out because they cannot start, with the reason. */
   readonly skippedUserServers?: ReadonlyArray<{ readonly id: string; readonly reason: string }>;

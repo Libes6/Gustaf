@@ -213,3 +213,16 @@ describe("stripUnservedToolOutputImageBytes", () => {
     expect(stripped.result[0]).toBe(untouched);
   });
 });
+
+it("keeps standalone data URLs but drops bytes backed by an image path", () => {
+  const item = toolItem({
+    content: [{ type: "image", data: `data:image/png;base64,${PNG_BASE64}` }],
+  });
+  if (item.type !== "dynamic_tool") throw new Error("expected tool");
+  expect(stripUnservedToolOutputImageBytes(item)).toBe(item);
+  expect(
+    JSON.stringify(
+      outputOf(stripUnservedToolOutputImageBytes({ ...item, viewedImagePath: "/tmp/shot.png" })),
+    ),
+  ).not.toContain(PNG_BASE64);
+});

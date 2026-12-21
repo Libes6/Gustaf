@@ -74,6 +74,7 @@ export class McpUserServers extends Context.Service<
       /** The thread's own switches, which win over settings and project overrides. */
       readonly toolOverrides?: ThreadToolOverrides;
     }) => Effect.Effect<{
+      readonly gatewayEnabled?: boolean;
       readonly servers: ReadonlyArray<ResolvedMcpServer>;
       readonly skipped: ReadonlyArray<SkippedMcpServer>;
       /** Enabled servers suppressed from direct provider config because Code Mode owns them. */
@@ -99,6 +100,13 @@ export class McpUserServers extends Context.Service<
       readonly driver: ProviderDriverKind;
       readonly toolOverrides?: ThreadToolOverrides;
     }) => Effect.Effect<boolean>;
+    readonly gatewayTarget?: (input: {
+      id: string;
+      url: string;
+      projectId: ProjectId;
+      driver: ProviderDriverKind;
+      toolOverrides?: ThreadToolOverrides;
+    }) => Effect.Effect<ResolvedMcpServer | undefined>;
     /** One server as a session would get it, or why it cannot start. */
     readonly resolveServer: (input: {
       readonly id: McpServerId;
@@ -423,7 +431,13 @@ const make = Effect.gen(function* () {
       if (result.disabledTools === undefined && duplicate !== undefined) continue;
       servers.push(result);
     }
-    return { servers, skipped, codeModeServers, codeModeNativeDuplicates };
+    return {
+      ...(current.mcpGatewayEnabled ? { gatewayEnabled: true } : {}),
+      servers,
+      skipped,
+      codeModeServers,
+      codeModeNativeDuplicates,
+    };
   });
 
   const resolveServer = Effect.fn("McpUserServers.resolveServer")(function* (input: {
@@ -472,7 +486,7 @@ const make = Effect.gen(function* () {
         ] as const;
       }),
     );
-    return keyOf(parts);
+    return keyOf([current.value.mcpGatewayEnabled, parts]);
   });
 
   const hasCodeModeServers = Effect.fn("McpUserServers.hasCodeModeServers")(function* (input: {
@@ -485,7 +499,27 @@ const make = Effect.gen(function* () {
     return enabledFor(current.value, input).some(([, server]) => isMcpCodeModeActive(server));
   });
 
-  return McpUserServers.of({ resolveForThread, resolveServer, sessionKey, hasCodeModeServers });
+  return McpUserServers.of({
+    gatewayTarget: Effect.fn("McpUserServers.gatewayTarget")(function* (input) {
+      const current = yield* settings.getSettings.pipe(Effect.orElseSucceed(() => undefined));
+      if (!current?.mcpGatewayEnabled) return undefined;
+      const entry = enabledFor(current, input).find(([id]) => id === input.id);
+      if (!entry) return undefined;
+      const [id, server] = entry;
+      if (
+        server.transport.type !== "http" ||
+        server.transport.url !== input.url ||
+        isMcpCodeModeActive(server)
+      )
+        return undefined;
+      const target = yield* resolveServer({ id, server, cwd: "" });
+      return "unusable" in target ? undefined : target;
+    }),
+    resolveForThread,
+    resolveServer,
+    sessionKey,
+    hasCodeModeServers,
+  });
 });
 
 export const layer = Layer.effect(McpUserServers, make);

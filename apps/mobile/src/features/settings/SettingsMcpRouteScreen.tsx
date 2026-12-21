@@ -5,6 +5,7 @@ import {
   isManagedSettingPath,
   isMcpCodeModeActive,
   McpServerId,
+  type McpServerStatus,
   supportsMcpCodeMode,
 } from "@t3tools/contracts";
 import {
@@ -17,7 +18,10 @@ import { useRef, useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { AppText as Text } from "../../components/ui/AppText";
+import { mobileMcp } from "../../state/server";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
+import { AppTextInput, AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { cn } from "../../lib/cn";
@@ -160,6 +164,13 @@ function EnvironmentMcpServers({ environment }: { readonly environment: Settings
                 });
               }}
             />
+            {!local && server.enabled && canWrite ? (
+              <RemoteSignIn
+                key={mcpServerAddress(server)}
+                id={id}
+                environmentId={environment.environmentId}
+              />
+            ) : null}
             {codeModeSupported ? (
               <View className="border-t border-border-subtle pl-4">
                 <SettingsSwitchRow
@@ -296,5 +307,121 @@ function EnvironmentMcpMarketplace({ environment }: { readonly environment: Sett
         </View>
       ) : null}
     </SettingsSection>
+  );
+}
+
+function RemoteSignIn({
+  id,
+  environmentId,
+}: {
+  id: McpServerId;
+  environmentId: SettingsTarget["environmentId"];
+}) {
+  const gt = useGT();
+  const check = useAtomCommand(mobileMcp.mcpServerStatus, { reportFailure: true });
+  const start = useAtomCommand(mobileMcp.signInMcpServer, { reportFailure: true });
+  const finish = useAtomCommand(mobileMcp.submitMcpServerSignInCallback, { reportFailure: true });
+  const logout = useAtomCommand(mobileMcp.signOutMcpServer, { reportFailure: true });
+  const [status, setStatus] = useState<McpServerStatus>();
+  const [url, setUrl] = useState("");
+  const [callback, setCallback] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  function run(action: "check" | "start" | "finish" | "logout") {
+    if (busy) return;
+    setBusy(true);
+    setFailed(false);
+    return perform(action)
+      .catch(() => setFailed(true))
+      .finally(() => setBusy(false));
+  }
+  async function perform(action: "check" | "start" | "finish" | "logout") {
+    if (action === "start") {
+      const result = await start({ environmentId, input: { id } });
+      if (result._tag === "Success") {
+        setUrl(result.value.authUrl);
+        await tryOpenExternalUrl(result.value.authUrl, "provider-auth");
+      } else setFailed(true);
+      return;
+    }
+    if (action === "finish" || action === "logout") {
+      const result =
+        action === "logout"
+          ? await logout({ environmentId, input: { id } })
+          : await finish({ environmentId, input: { callbackUrl: callback.trim() } });
+      if (result._tag !== "Success") {
+        setFailed(true);
+        return;
+      }
+      setCallback("");
+      setUrl("");
+      setStatus(undefined);
+    }
+    const result = await check({ environmentId, input: { refresh: [id] } });
+    if (result._tag === "Success") setStatus(result.value.servers.find((entry) => entry.id === id));
+    else setFailed(true);
+  }
+  const labels = {
+    connected: gt("Connected"),
+    "needs-auth": gt("Sign-in required"),
+    failed: gt("Connection failed"),
+    pending: gt("Connecting…"),
+    disabled: gt("Disabled"),
+  };
+  return (
+    <View className="gap-2 px-4 pb-3">
+      {failed ? (
+        <Text className="text-sm text-foreground-muted">{labels.failed}</Text>
+      ) : status ? (
+        <Text className="text-sm text-foreground-muted">{labels[status.status]}</Text>
+      ) : null}
+      <Button
+        tone="secondary"
+        disabled={busy}
+        label={gt("Check connection")}
+        onPress={() => void run("check")}
+      />
+      {status?.signedIn ? (
+        <Button
+          tone="secondary"
+          disabled={busy}
+          label={gt("Sign out")}
+          onPress={() => void run("logout")}
+        />
+      ) : null}
+      {url ? (
+        <>
+          <Button
+            tone="secondary"
+            label={gt("Open sign-in page")}
+            onPress={() => void tryOpenExternalUrl(url, "provider-auth")}
+          />
+          <AppTextInput
+            className="rounded-xl border border-border px-3 py-2 text-foreground"
+            autoCorrect={false}
+            autoCapitalize="none"
+            value={callback}
+            onChangeText={setCallback}
+            placeholder={gt("Paste the redirect URL")}
+          />
+          <Button
+            label={gt("Finish sign-in")}
+            disabled={busy || !callback.trim()}
+            onPress={() => void run("finish")}
+          />
+          <Button
+            tone="secondary"
+            label={gt("Cancel")}
+            disabled={busy}
+            onPress={() => {
+              setUrl("");
+              setCallback("");
+            }}
+          />
+        </>
+      ) : status?.status === "needs-auth" ? (
+        <Button disabled={busy} label={gt("Sign in")} onPress={() => void run("start")} />
+      ) : null}
+    </View>
   );
 }

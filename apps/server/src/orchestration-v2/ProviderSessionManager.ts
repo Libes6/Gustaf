@@ -680,6 +680,7 @@ export const layerWithOptions = (
       const resolveUserServers = Effect.fn("ProviderSessionManagerV2.resolveUserServers")(
         function* (threadId: ThreadId, providerInstanceId: ProviderInstanceId, cwd: string | null) {
           const none = {
+            gatewayEnabled: false,
             servers: [],
             skipped: [],
             codeModeServers: [],
@@ -722,6 +723,7 @@ export const layerWithOptions = (
           const {
             servers,
             skipped,
+            gatewayEnabled = false,
             codeModeServers = [],
             codeModeNativeDuplicates = [],
           } = yield* mcpUserServers.value.resolveForThread({
@@ -742,6 +744,7 @@ export const layerWithOptions = (
           });
           const disabledSkills = yield* disabledSkillsFor(projectId, toolOverrides);
           return {
+            gatewayEnabled,
             servers,
             skipped,
             codeModeServers,
@@ -827,6 +830,7 @@ export const layerWithOptions = (
                   Effect.orElseSucceed(() => false),
                 );
                 const {
+                  gatewayEnabled,
                   servers: userServers,
                   skipped: skippedUserServers,
                   codeModeServers,
@@ -835,7 +839,13 @@ export const layerWithOptions = (
                   opened: openedUserServers,
                 } = yield* resolveUserServers(threadId, providerInstanceId, cwd);
                 const codeModeEnabled = codeModeServers.length > 0;
+                const gatewayUrls = gatewayEnabled
+                  ? Object.fromEntries(
+                      userServers.flatMap((s) => (s.type === "http" ? [[s.id, s.url]] : [])),
+                    )
+                  : undefined;
                 const withUserServers = ({
+                  gatewayUrls: _oldGateway,
                   userServers: _previous,
                   skippedUserServers: _previousSkipped,
                   codeModeEnabled: _previousCodeMode,
@@ -844,7 +854,25 @@ export const layerWithOptions = (
                   ...config
                 }: McpProviderSessionConfig): McpProviderSessionConfig => ({
                   ...config,
-                  ...(userServers.length === 0 ? {} : { userServers }),
+                  ...(gatewayUrls ? { gatewayUrls } : {}),
+                  ...(userServers.length === 0
+                    ? {}
+                    : {
+                        userServers: gatewayEnabled
+                          ? userServers.map((server) =>
+                              server.type === "http"
+                                ? {
+                                    ...server,
+                                    url:
+                                      config.endpoint +
+                                      "?gustafGateway=" +
+                                      encodeURIComponent(server.id),
+                                    headers: { Authorization: config.authorizationHeader },
+                                  }
+                                : server,
+                            )
+                          : userServers,
+                      }),
                   ...(skippedUserServers.length === 0 ? {} : { skippedUserServers }),
                   ...(codeModeEnabled ? { codeModeEnabled: true } : {}),
                   ...(codeModeNativeDuplicates.length === 0 ? {} : { codeModeNativeDuplicates }),
@@ -880,7 +908,11 @@ export const layerWithOptions = (
                     // Live clients keep the servers they started with; an idle exclusive session
                     // reopens with these (releaseForStaleMcp), a shared one keeps them.
                     if (
-                      !sameUserServers(existing.userServers, userServers) ||
+                      !sameUserServers([existing.gatewayUrls], [gatewayUrls]) ||
+                      !sameUserServers(
+                        existing.userServers,
+                        withUserServers(existing).userServers ?? [],
+                      ) ||
                       !sameUserServers(existing.skippedUserServers, skippedUserServers) ||
                       (existing.codeModeEnabled === true) !== codeModeEnabled ||
                       !sameUserServers(

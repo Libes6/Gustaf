@@ -438,8 +438,10 @@ const INLINE_CODE_SPAN_PATTERN = /`([^`\n]+)`/g;
 
 export function extractInlineCodeSpans(text: string): string[] {
   const spans: string[] = [];
-  const segments = text.split(FENCED_CODE_SEGMENT_PATTERN);
+  if (!text.includes("`")) return [];
+  const segments = text.includes("```") ? text.split(FENCED_CODE_SEGMENT_PATTERN) : [text];
   for (let index = 0; index < segments.length; index += 2) {
+    if (!segments[index]?.includes("`")) continue;
     for (const match of (segments[index] ?? "").matchAll(INLINE_CODE_SPAN_PATTERN)) {
       const span = match[1]?.trim();
       if (span) spans.push(span);

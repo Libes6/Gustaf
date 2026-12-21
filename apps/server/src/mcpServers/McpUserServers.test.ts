@@ -584,3 +584,38 @@ it.effect(
       assert.strictEqual(keyOff, keyDefault);
     }),
 );
+
+it.effect(
+  "checks the gateway destination, driver and project again before resolving credentials",
+  () =>
+    Effect.gen(function* () {
+      const service = yield* McpUserServers.McpUserServers;
+      const resolve = service.gatewayTarget;
+      if (!resolve) throw new Error("missing gateway resolver");
+      const input = {
+        id: "remote",
+        projectId,
+        driver: ProviderDriverKind.make("codex"),
+        url: "https://mcp.example.test/mcp",
+      };
+      const result = yield* resolve(input);
+      assert.strictEqual(result?.type, "http");
+      assert.isUndefined(yield* resolve({ ...input, url: "https://other.example.test/mcp" }));
+      assert.isUndefined(yield* resolve({ ...input, projectId: otherProjectId }));
+      assert.isUndefined(
+        yield* resolve({ ...input, driver: ProviderDriverKind.make("claudeAgent") }),
+      );
+      assert.isUndefined(yield* resolve({ ...input, id: "local" }));
+    }).pipe(
+      withUserServers(
+        {
+          mcpGatewayEnabled: true,
+          mcpServers: { remote: { ...http(true), providers: ["codex"] }, local: stdio(true) },
+          projectSettingsOverrides: {
+            [otherProjectId]: { mcpServers: { remote: { enabled: false } } },
+          },
+        },
+        {},
+      ),
+    ),
+);

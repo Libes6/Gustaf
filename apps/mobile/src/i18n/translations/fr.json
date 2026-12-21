@@ -6084,5 +6084,13 @@
   "1932950653b19355": "Touchez pour prendre une photo ou maintenez pour enregistrer une vidéo avec le son",
   "b3f3e0f229b6d9b9": "Enregistrer une vidéo",
   "e8520f05a2f27cb3": "Arrêter l’enregistrement vidéo",
-  "55c75c6ce20e3edb": "Could not start the guest link tunnel."
+  "55c75c6ce20e3edb": "Could not start the guest link tunnel.",
+  "c752acb0b7088295": "Connected",
+  "6c1594d1f8872ff9": "Sign-in required",
+  "445511757fcd365a": "Connecting…",
+  "0b236f40b2a852aa": "Disabled",
+  "857e609564db2202": "Check connection",
+  "0d931b1d7ec65e1a": "Paste the redirect URL",
+  "1a1a51b5f99b87ec": "MCP gateway",
+  "4cd8c998cc891603": "Route HTTP MCP servers through Gustaf so agents do not receive their credentials. Restart the agent to apply changes."
 }
