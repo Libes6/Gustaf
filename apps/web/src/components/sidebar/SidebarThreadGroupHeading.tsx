@@ -1,8 +1,8 @@
 import type { ProjectIconColor, ProjectIconOverride, ThreadGroup } from "@t3tools/contracts";
 import { ListTreeIcon } from "lucide-react";
-import { createElement } from "react";
+import { Suspense } from "react";
 
-import { lucideIconByName } from "../../lib/lucideIconByName";
+import { LucideProjectIcon } from "../LucideProjectIcon";
 import { projectIconColorClassName, projectIconTintClassName } from "../../projectIconColors";
 import { ProjectMonogram } from "../ProjectMonogram";
 import { cn } from "~/lib/utils";
@@ -23,15 +23,14 @@ export function ThreadGroupGlyph(props: {
   if (icon.kind === "monogram") {
     return <ProjectMonogram text={icon.text} color={icon.color} className={props.className} />;
   }
-  const LucideIcon = lucideIconByName(icon.name);
-  const colorClassName = projectIconColorClassName(icon.color);
-  return LucideIcon ? (
-    createElement(LucideIcon, {
-      className: cn(props.className, colorClassName),
-      "aria-hidden": true,
-    })
-  ) : (
-    <ListTreeIcon className={props.className} />
+  return (
+    <Suspense fallback={<ListTreeIcon className={props.className} />}>
+      <LucideProjectIcon
+        name={icon.name}
+        fallback={ListTreeIcon}
+        className={cn(props.className, projectIconColorClassName(icon.color))}
+      />
+    </Suspense>
   );
 }
 

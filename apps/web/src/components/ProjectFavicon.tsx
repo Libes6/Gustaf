@@ -5,24 +5,14 @@ import {
 } from "@t3tools/shared/projectFavicon";
 import { FolderCodeIcon } from "lucide-react";
 import type { ComponentType } from "react";
-import { createElement, lazy, Suspense, useState } from "react";
+import { LucideProjectIcon } from "./LucideProjectIcon";
+import { Suspense, useState } from "react";
 import { useAtomValue } from "@effect/atom-react";
 import { projectFaviconUrlAtom } from "../state/assets";
 import { deriveProjectIdentity } from "../projectIdentity";
 import { projectIconColorClassName } from "../projectIconColors";
 import { ProjectMonogram } from "./ProjectMonogram";
 import { cn } from "~/lib/utils";
-
-// All lucide icons load as one chunk, only once a project uses a lucide override.
-const LucideProjectIcon = lazy(() =>
-  import("../lib/lucideIconByName").then(({ lucideIconByName }) => ({
-    default: function LucideProjectIcon(props: { name: string; className: string }) {
-      return createElement(lucideIconByName(props.name) ?? FolderCodeIcon, {
-        className: props.className,
-      });
-    },
-  })),
-);
 
 function DynamicProjectIconFallback() {
   return <FolderCodeIcon className="size-full text-inherit" />;
@@ -67,6 +57,7 @@ export function ProjectFavicon(input: {
       <span aria-hidden="true" className={iconClassName}>
         <Suspense fallback={<DynamicProjectIconFallback />}>
           <LucideProjectIcon
+            fallback={FolderCodeIcon}
             name={project.projectIcon.name}
             className={cn("size-full", colorClassName)}
           />

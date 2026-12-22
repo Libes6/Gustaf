@@ -534,6 +534,14 @@ describe("resolveThreadSwitchTimeline", () => {
 
   const held = { threadKey: "env-1:thread-a", entries: ["a1", "a2"] };
 
+  it("evicts the least recently displayed timeline when a seventeenth chat opens", () => {
+    const visit = (key: string) => rememberReadyThreadTimeline({ threadKey: key, entries: [key] });
+    for (const key of [..."abcdefghijklmnop", "a", "q"]) visit(key);
+    expect(peekRememberedThreadTimeline("a")).toEqual(["a"]);
+    expect(peekRememberedThreadTimeline("b")).toBeNull();
+    expect(peekRememberedThreadTimeline("q")).toEqual(["q"]);
+  });
+
   it("paints a remembered destination instead of the last-viewed thread", () => {
     rememberReadyThreadTimeline(held);
     rememberReadyThreadTimeline({ threadKey: "env-1:thread-b", entries: ["b1", "b2"] });

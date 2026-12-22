@@ -106,7 +106,10 @@ export function retainedTerminalHistory(history: string, maxBytes: number): stri
     return "";
   }
 
-  const encoded = historyEncoder.encode(history);
+  // Each UTF-16 unit costs at least one UTF-8 byte. Keep one extra unit so a split
+  // surrogate at the start of the slice cannot appear in the retained suffix.
+  if (history.length <= Math.floor(maxBytes / 3)) return history;
+  const encoded = historyEncoder.encode(history.slice(-Math.ceil(maxBytes) - 1));
   if (encoded.byteLength <= maxBytes) {
     return history;
   }

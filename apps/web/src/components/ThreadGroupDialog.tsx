@@ -2,7 +2,7 @@ import { randomUUID } from "../lib/utils";
 import type { ProjectIconOverride, ScopedThreadRef, ThreadGroup } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { T, useGT } from "gt-react";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 
 import { readThreadShells } from "../state/entities";
 import { useThreadActions } from "../hooks/useThreadActions";
@@ -25,10 +25,15 @@ import {
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { stackedThreadToast, toastManager } from "./ui/toast";
-import { ProjectIconPickerDialog } from "./settings/ProjectIconPickerDialog";
 import { ThreadGroupGlyph } from "./sidebar/SidebarThreadGroupHeading";
 import { threadGroupDialogAtom } from "./threadGroupDialogState";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+
+const ProjectIconPickerDialog = lazy(() =>
+  import("./settings/ProjectIconPickerDialog").then((module) => ({
+    default: module.ProjectIconPickerDialog,
+  })),
+);
 
 function closeDialog() {
   appAtomRegistry.set(threadGroupDialogAtom, null);
@@ -175,16 +180,20 @@ function ThreadGroupDialog(props: {
           </DialogFooter>
         </DialogPopup>
       </Dialog>
-      <ProjectIconPickerDialog
-        current={icon}
-        projectName={name.trim() || "Group"}
-        open={pickingIcon}
-        onOpenChange={setPickingIcon}
-        onSelect={(next) => {
-          setIcon(next);
-          setPickingIcon(false);
-        }}
-      />
+      {pickingIcon ? (
+        <Suspense fallback={null}>
+          <ProjectIconPickerDialog
+            current={icon}
+            projectName={name.trim() || "Group"}
+            open={pickingIcon}
+            onOpenChange={setPickingIcon}
+            onSelect={(next) => {
+              setIcon(next);
+              setPickingIcon(false);
+            }}
+          />
+        </Suspense>
+      ) : null}
     </>
   );
 }

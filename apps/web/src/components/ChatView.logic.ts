@@ -352,26 +352,7 @@ export type HeldThreadTimeline<T extends readonly unknown[]> = {
 };
 
 const MAX_REMEMBERED_THREAD_TIMELINES = 16;
-
-let rememberedThreadTimelines = new Map<string, HeldThreadTimeline<readonly unknown[]>>();
-let rememberedThreadTimelineOrder: string[] = [];
-
-function rememberThreadTimelineEntries(held: HeldThreadTimeline<readonly unknown[]>): void {
-  if (held.threadKey === null) {
-    return;
-  }
-  rememberedThreadTimelines.set(held.threadKey, held);
-  rememberedThreadTimelineOrder = [
-    ...rememberedThreadTimelineOrder.filter((key) => key !== held.threadKey),
-    held.threadKey,
-  ];
-  while (rememberedThreadTimelineOrder.length > MAX_REMEMBERED_THREAD_TIMELINES) {
-    const evicted = rememberedThreadTimelineOrder.shift();
-    if (evicted !== undefined) {
-      rememberedThreadTimelines.delete(evicted);
-    }
-  }
-}
+const rememberedThreadTimelines = new Map<string, HeldThreadTimeline<readonly unknown[]>>();
 
 export function rememberReadyThreadTimeline<T extends readonly unknown[]>(
   held: HeldThreadTimeline<T>,
@@ -379,7 +360,12 @@ export function rememberReadyThreadTimeline<T extends readonly unknown[]>(
   if (held.threadKey === null || held.entries.length === 0) {
     return;
   }
-  rememberThreadTimelineEntries(held);
+  rememberedThreadTimelines.delete(held.threadKey);
+  rememberedThreadTimelines.set(held.threadKey, held);
+  if (rememberedThreadTimelines.size > MAX_REMEMBERED_THREAD_TIMELINES) {
+    const oldest = rememberedThreadTimelines.keys().next().value;
+    if (oldest !== undefined) rememberedThreadTimelines.delete(oldest);
+  }
 }
 
 export function peekRememberedThreadTimeline<T extends readonly unknown[]>(
@@ -392,8 +378,7 @@ export function peekRememberedThreadTimeline<T extends readonly unknown[]>(
 }
 
 export function resetHeldThreadTimeline(): void {
-  rememberedThreadTimelines = new Map();
-  rememberedThreadTimelineOrder = [];
+  rememberedThreadTimelines.clear();
 }
 
 export function resolveThreadSwitchTimeline<T extends readonly unknown[]>(input: {

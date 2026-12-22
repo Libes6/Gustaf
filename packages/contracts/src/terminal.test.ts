@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   chunkTerminalWrite,
+  retainedTerminalHistory,
   DEFAULT_TERMINAL_ID,
   TERMINAL_WRITE_MAX_LENGTH,
   TerminalError,
@@ -70,4 +71,11 @@ describe("chunkTerminalWrite", () => {
     expect(chunks[1]).toBe("😀tail");
     expect(chunks.join("")).toBe(data);
   });
+});
+
+it("bounds UTF-8 history without exposing split characters or control sequences", () => {
+  const prefix = "x".repeat(100000);
+  expect(retainedTerminalHistory(prefix + "🌍abc", 6)).toBe("abc");
+  expect(retainedTerminalHistory(prefix + "🌍abc", 7)).toBe("🌍abc");
+  expect(retainedTerminalHistory(prefix + "\x1b]0;" + "z".repeat(1000) + "\x07ok", 8)).toBe("ok");
 });

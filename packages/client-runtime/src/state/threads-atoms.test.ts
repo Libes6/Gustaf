@@ -1,7 +1,9 @@
 import {
+  MessageId,
   EnvironmentId,
   EventId,
   ORCHESTRATION_V2_WS_METHODS,
+  ThreadId,
   TurnItemId,
   type OrchestrationV2ThreadHistoryPage,
   type OrchestrationV2ThreadProjection,
@@ -261,6 +263,61 @@ describe("createEnvironmentThreadStateAtoms", () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
+
+  it.effect("keeps recent resume cursors but reloads evicted threads", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      for (const id of [...Array.from({ length: 66 }, (_, i) => i), 65, 0]) {
+        const atom = h.details.stateAtom({ ...h.ref, threadId: ThreadId.make("test-" + id) });
+        const close = h.registry.mount(atom);
+        const sub = yield* Queue.take(h.subscriptions);
+        yield* Queue.offer(sub.events, { kind: "synchronized" });
+        yield* observeState(h.registry, atom, (state) => state.status === "live");
+        close();
+        yield* Deferred.await(sub.closed);
+      }
+      expect(h.counts().diskLoads).toBe(67);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("bounds large snapshots before the thread count limit", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness({
+        snapshot: {
+          ...SNAPSHOT,
+          projection: {
+            ...THREAD,
+            messages: [
+              {
+                id: MessageId.make("large"),
+                threadId: THREAD_ID,
+                runId: null,
+                nodeId: null,
+                role: "assistant",
+                text: "x".repeat(1500000),
+                attachments: [],
+                streaming: false,
+                createdBy: "agent",
+                creationSource: "provider",
+                createdAt: THREAD.thread.updatedAt,
+                updatedAt: THREAD.thread.updatedAt,
+              },
+            ],
+          },
+        },
+      });
+      for (const id of [...Array.from({ length: 8 }, (_, i) => i), 7, 0]) {
+        const atom = h.details.stateAtom({ ...h.ref, threadId: ThreadId.make("test-" + id) });
+        const close = h.registry.mount(atom);
+        const sub = yield* Queue.take(h.subscriptions);
+        yield* Queue.offer(sub.events, { kind: "synchronized" });
+        yield* observeState(h.registry, atom, (state) => state.status === "live");
+        close();
+        yield* Deferred.await(sub.closed);
+      }
+      expect(h.counts().diskLoads).toBe(9);
+    }).pipe(Effect.scoped),
+  );
 
   it.effect("keeps warm data and resumes a completed cursor without loading another snapshot", () =>
     Effect.gen(function* () {

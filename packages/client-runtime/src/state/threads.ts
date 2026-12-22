@@ -383,7 +383,8 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           )
             return;
           committed = { ...committed, persisted: true };
-          if (resumeCache?.owner === owner) resumeCache.snapshot = committed;
+          if (resumeCache?.owner === owner && resumeCache.snapshot !== undefined)
+            resumeCache.snapshot = committed;
         }),
       ),
       Effect.catch((error) =>
@@ -1278,11 +1279,18 @@ export function createEnvironmentThreadStateAtoms<R, E>(
 ) {
   // Cache definitions must outlive collectible live-atom definitions. The
   // registry retains these nodes without retaining environment or RPC scopes.
+  const maxIdleSnapshots = 64;
+  const maxIdleMessageChars = 8 * 1024 * 1024;
+  const idleSnapshots = Atom.make(() => new Map<ThreadResumeCache, number>());
   const resumeFamily = Atom.family((key: string) =>
-    Atom.make((): ThreadResumeCache => ({
-      snapshot: undefined,
-      owner: undefined,
-    })).pipe(
+    Atom.make((get): ThreadResumeCache => {
+      const idle = get(idleSnapshots);
+      const cache: ThreadResumeCache = { snapshot: undefined, owner: undefined };
+      get.addFinalizer(() => {
+        idle.delete(cache);
+      });
+      return cache;
+    }).pipe(
       Atom.setIdleTTL(THREAD_SNAPSHOT_IDLE_TTL_MS),
       Atom.withLabel(`environment-thread-resume:${key}`),
     ),
@@ -1295,6 +1303,27 @@ export function createEnvironmentThreadStateAtoms<R, E>(
         (get) => {
           get.mount(resumeAtom);
           const resume = get.once(resumeAtom);
+          const idle = get(idleSnapshots);
+          idle.delete(resume);
+          get.addFinalizer(() => {
+            const data = resume.snapshot?.state.data;
+            if (!data || Option.isNone(data)) return;
+            const chars = data.value.messages.reduce(
+              (sum, message) => sum + message.text.length,
+              0,
+            );
+            idle.set(resume, chars);
+            let total = 0;
+            for (const size of idle.values()) total += size;
+            // Keep recent projections warm even when one expanded history exceeds the budget.
+            for (const [oldest, size] of idle) {
+              if (idle.size <= 6 || (idle.size <= maxIdleSnapshots && total <= maxIdleMessageChars))
+                break;
+              idle.delete(oldest);
+              oldest.snapshot = undefined;
+              total -= size;
+            }
+          });
           const live = threadStateChanges(environmentId, threadId, resume);
           return resume.snapshot === undefined
             ? live
