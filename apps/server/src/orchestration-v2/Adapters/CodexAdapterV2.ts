@@ -1727,19 +1727,22 @@ export function makeAutomationCatalogGate() {
   };
   const enter = (names: readonly string[]) =>
     Effect.suspend(() => {
-      const pending: string[] = [];
+      const pending: Deferred.Deferred<void>[] = [];
       for (const name of names) {
         const catalog = catalogs.get(name);
         if (!catalog) catalogs.set(name, Deferred.makeUnsafe<void>());
-        else if (!Deferred.isDoneUnsafe(catalog)) pending.push(name);
+        else if (!Deferred.isDoneUnsafe(catalog)) pending.push(catalog);
       }
       if (!pending.length) return Effect.void;
-      return Effect.forEach(pending, (name) => Deferred.await(catalogs.get(name)!), {
+      return Effect.forEach(pending, (catalog) => Deferred.await(catalog), {
         discard: true,
       }).pipe(
         Effect.timeoutOrElse({
           duration: CODEX_THREAD_CONFIG.mcp_optional_startup_grace_ms,
-          orElse: () => Effect.forEach(pending, settle, { discard: true }),
+          orElse: () =>
+            Effect.forEach(pending, (catalog) => Deferred.succeed(catalog, undefined), {
+              discard: true,
+            }),
         }),
       );
     });

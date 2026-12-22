@@ -2987,6 +2987,23 @@ exec "$bin" "$@"`,
       );
     });
 
+    it.effect("a timeout for one catalog does not release a newer discovery", () =>
+      Effect.gen(function* () {
+        const gate = CodexAdapterV2.makeAutomationCatalogGate();
+        yield* gate.enter(["chrome", "maestro"]);
+        const first = yield* gate.enter(["chrome", "maestro"]).pipe(Effect.forkScoped);
+        yield* TestClock.adjust("2 seconds");
+        yield* gate.settle("maestro");
+        gate.starting("maestro");
+        const second = yield* gate.enter(["maestro"]).pipe(Effect.forkScoped);
+        yield* TestClock.adjust("8 seconds");
+        yield* Fiber.join(first);
+        assert.isUndefined(second.pollUnsafe());
+        yield* gate.settle("maestro");
+        yield* Fiber.join(second);
+      }),
+    );
+
     it.effect("coordinates rediscovery after a previously warm catalog expires", () =>
       Effect.gen(function* () {
         const gate = CodexAdapterV2.makeAutomationCatalogGate();
