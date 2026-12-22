@@ -2827,6 +2827,9 @@ describe("CodexAdapterV2 post-settle continuation", () => {
               ? {}
               : {
                   "mcp_servers.maestro.cwd": cwd,
+                  ...((yield* HostProcess.Platform) === "darwin"
+                    ? { "mcp_servers.maestro.env.MAESTRO_OPTS": "-XX:+UseSerialGC -Xms16m" }
+                    : {}),
                   "mcp_servers.playwright.command": "/bin/sh",
                   "mcp_servers.playwright.args": [
                     "-c",
@@ -2983,6 +2986,22 @@ exec "$bin" "$@"`,
         Effect.provide(Logger.layer([logger], { mergeWithExisting: false })),
       );
     });
+
+    it.effect("coordinates rediscovery after a previously warm catalog expires", () =>
+      Effect.gen(function* () {
+        const gate = CodexAdapterV2.makeAutomationCatalogGate();
+        yield* gate.enter(["maestro"]);
+        yield* gate.settle("maestro");
+        gate.starting("maestro");
+        const waiting = yield* gate.enter(["maestro"]).pipe(Effect.forkScoped);
+        yield* TestClock.adjust("1 second");
+        assert.isUndefined(waiting.pollUnsafe());
+        gate.starting("maestro");
+        yield* gate.settle("maestro");
+        yield* Fiber.join(waiting);
+        yield* gate.enter(["maestro"]);
+      }),
+    );
 
     it.effect("waits for overlapping cold catalogs and releases missing notifications once", () =>
       Effect.gen(function* () {

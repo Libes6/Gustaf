@@ -1718,7 +1718,7 @@ export const makeCodexMcpServingGate = (
 };
 
 // Two simultaneous cold starts both spawn a process before Codex has cached tools/list.
-// Only overlapping clients wait, and only on the first discovery in this app-server.
+// Codex may rediscover a server after its catalog expires or the configuration changes.
 export function makeAutomationCatalogGate() {
   const catalogs = new Map<string, Deferred.Deferred<void>>();
   const settle = (name: string) => {
@@ -1743,13 +1743,19 @@ export function makeAutomationCatalogGate() {
         }),
       );
     });
-  return { enter, settle };
+  const starting = (name: string) => {
+    const previous = catalogs.get(name);
+    if (previous && Deferred.isDoneUnsafe(previous))
+      catalogs.set(name, Deferred.makeUnsafe<void>());
+  };
+  return { enter, settle, starting };
 }
 
 interface StdioServer {
   readonly name: string;
   readonly threadScoped: boolean;
   readonly automationCwd?: string | undefined;
+  readonly compactMaestro?: boolean;
   readonly launchArgs?: readonly string[] | undefined;
 }
 
@@ -1826,6 +1832,7 @@ function codexStdioMcpServers(
   platform: NodeJS.Platform,
   origins: Readonly<Record<string, { readonly name: { readonly type: string } }>>,
   stateDir: string,
+  environment: NodeJS.ProcessEnv,
 ): ReadonlyArray<StdioServer> {
   if (mcpServers === null || typeof mcpServers !== "object") return [];
   return Object.entries(mcpServers).flatMap(([name, server]: [string, unknown]) => {
@@ -1854,6 +1861,17 @@ function codexStdioMcpServers(
     return [
       {
         name,
+        compactMaestro:
+          globalClient &&
+          platform === "darwin" &&
+          server.command.endsWith("/maestro") &&
+          [
+            "MAESTRO_OPTS",
+            "JAVA_OPTS",
+            "JAVA_TOOL_OPTIONS",
+            "_JAVA_OPTIONS",
+            "JDK_JAVA_OPTIONS",
+          ].every((key) => environment[key] === undefined),
         automationCwd: globalClient ? `${stateDir}/mcp-automation/${name}` : undefined,
         launchArgs: platform === "win32" ? undefined : directAutomationArgs(server.command, args),
         threadScoped: !isAutomationClient(server.command, args),
@@ -1914,7 +1932,10 @@ function codexThreadRuntimeParams(input: {
             // Codex starts the user's stdio MCP servers per thread, outside the shell policy.
             ...Object.fromEntries(
               (input.stdioMcpServers ?? []).flatMap(
-                ({ name, threadScoped, launchArgs, automationCwd }) => [
+                ({ name, threadScoped, launchArgs, automationCwd, compactMaestro }) => [
+                  ...(automationCwd && compactMaestro
+                    ? [[`mcp_servers.${name}.env.MAESTRO_OPTS`, "-XX:+UseSerialGC -Xms16m"]]
+                    : []),
                   ...(automationCwd ? [[`mcp_servers.${name}.cwd`, automationCwd]] : []),
                   ...(launchArgs
                     ? [
@@ -2525,6 +2546,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   platform,
                   response.origins,
                   serverConfig.stateDir,
+                  resolvedRuntime?.environment ?? adapterOptions.environment,
                 ),
               ),
             ),
@@ -5608,7 +5630,8 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         yield* client.handleServerNotification("mcpServer/startupStatus/updated", (payload) =>
           Effect.gen(function* () {
             if (payload.threadId == null) return;
-            if (payload.status !== "starting") yield* automationCatalogs.settle(payload.name);
+            if (payload.status === "starting") automationCatalogs.starting(payload.name);
+            else yield* automationCatalogs.settle(payload.name);
             const starting = startingMcpServers.get(payload.threadId) ?? new Set<string>();
             if (payload.status === "starting") starting.add(payload.name);
             else starting.delete(payload.name);
