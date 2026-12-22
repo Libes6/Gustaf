@@ -6972,6 +6972,16 @@ it.effect(
         yield* TestClock.adjust("1 minute");
         assert.isFalse(yield* Queue.take(probes));
         assert.equal(yield* Queue.take(unloads), "unload:native-shared-a");
+
+        // Reopening without sending a turn must not pin the native process behind busy B.
+        yield* runtime.resumeThread({
+          providerThread: providerThreadA,
+          threadId: threadA,
+          modelSelection,
+          runtimePolicy,
+        });
+        yield* TestClock.adjust("1 minute");
+        assert.deepEqual(yield* Queue.poll(unloads), Option.some("unload:native-shared-a"));
       }).pipe(
         Effect.provide(
           layerTest({

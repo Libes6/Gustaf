@@ -2161,6 +2161,7 @@ export const layerWithOptions = (
         readonly providerSessionId: ProviderSessionId;
         readonly threadId: ThreadId;
         readonly providerThreadKey: string;
+        readonly providerThread: OrchestrationV2ProviderThread;
         readonly linkedEnvironments: boolean | null | undefined;
       }) =>
         Ref.update(sessions, (current) => {
@@ -2185,7 +2186,11 @@ export const layerWithOptions = (
             linkedEnvironmentsByThread,
           });
           return updated;
-        });
+        }).pipe(
+          // A load can finish without a turn. No terminal event will schedule its unload.
+          Effect.andThen(holdThreadLoaded(input)),
+          Effect.andThen(scheduleThreadUnload(input.providerSessionId, input.providerThread.id)),
+        );
 
       const loadNatively = <A, E>(load: Effect.Effect<A, E>) =>
         readLinkedEnvironments.pipe(
@@ -2927,6 +2932,7 @@ export const layerWithOptions = (
               Effect.andThen(loadNatively(runtime.ensureThread(input))),
               Effect.tap(({ loaded: providerThread, linkedEnvironments }) =>
                 markProviderThreadLoaded({
+                  providerThread,
                   providerSessionId,
                   threadId: input.threadId,
                   providerThreadKey: providerThreadLoadKey({
@@ -2988,6 +2994,7 @@ export const layerWithOptions = (
               ),
               Effect.tap(({ loaded: providerThread, linkedEnvironments }) =>
                 markProviderThreadLoaded({
+                  providerThread,
                   providerSessionId,
                   threadId,
                   providerThreadKey: providerThreadLoadKey({
@@ -3018,6 +3025,7 @@ export const layerWithOptions = (
               Effect.andThen(loadNatively(runtime.forkThread(input))),
               Effect.tap(({ loaded: providerThread, linkedEnvironments }) =>
                 markProviderThreadLoaded({
+                  providerThread,
                   providerSessionId,
                   threadId: input.targetThreadId,
                   providerThreadKey: providerThreadLoadKey({
