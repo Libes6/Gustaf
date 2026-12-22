@@ -238,8 +238,9 @@ describe("DesktopBackendConfiguration", () => {
         const second = yield* configuration.resolvePrimary;
 
         assert.equal(first.executablePath, process.execPath);
-        assert.deepEqual(first.args.slice(0, 4), [
-          "--optimize-for-size",
+        assert.deepEqual(first.args.slice(0, 5), [
+          "--memory-reducer-delay-ms=1500",
+          "--gc-memory-reducer-start-delay-ms=2500",
           "--require",
           environment.compileCachePath,
           environment.backendEntryPath,
