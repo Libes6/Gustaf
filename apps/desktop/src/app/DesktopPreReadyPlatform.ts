@@ -69,6 +69,17 @@ export const make = Effect.gen(function* () {
   const homeDirectory = yield* HostProcess.HomeDirectory;
   const linuxDesktopEntryConfig = yield* LinuxDesktopEntryConfig;
   return yield* Effect.sync((): DesktopPreReadyElectronOptions["Service"] => {
+    // Ask V8 to reclaim unused heap sooner without capping large threads or overriding custom flags.
+    if (
+      platform === "darwin" &&
+      Electron.app.isPackaged &&
+      !Electron.app.commandLine.hasSwitch("js-flags")
+    ) {
+      Electron.app.commandLine.appendSwitch(
+        "js-flags",
+        "--memory-reducer-delay-ms=1500 --gc-memory-reducer-start-delay-ms=2500",
+      );
+    }
     const linuxPasswordStoreCommandLine =
       platform === "linux"
         ? readCommandLineSwitchValue(Electron.app.commandLine, "password-store")

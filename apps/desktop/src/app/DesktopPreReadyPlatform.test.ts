@@ -253,6 +253,20 @@ describe("DesktopPreReadyPlatform", () => {
     ).pipe(Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())));
   });
 
+  it.effect("preserves custom V8 flags on macOS", () =>
+    Effect.gen(function* () {
+      hasSwitchMock.mockImplementation((name: string) => name === "js-flags");
+      yield* DesktopPreReadyPlatform.DesktopPreReadyElectronOptions.pipe(
+        Effect.provide(
+          DesktopPreReadyPlatform.layer.pipe(
+            Layer.provide(Layer.succeed(HostProcess.Platform, "darwin")),
+          ),
+        ),
+      );
+      assert.equal(appendSwitchMock.mock.calls.length, 0);
+    }),
+  );
+
   it.effect(
     "acquires a synchronous pre-ready layer before an asynchronous Clerk-shaped layer",
     () =>
@@ -299,7 +313,9 @@ describe("DesktopPreReadyPlatform", () => {
         });
         assert.deepEqual(events, ["pre-ready", "clerk"]);
         assert.equal(registerSchemesMock.mock.calls.length, 1);
-        assert.equal(appendSwitchMock.mock.calls.length, 0);
+        assert.deepEqual(appendSwitchMock.mock.calls, [
+          ["js-flags", "--memory-reducer-delay-ms=1500 --gc-memory-reducer-start-delay-ms=2500"],
+        ]);
         assert.equal(setDesktopNameMock.mock.calls.length, 0);
       }),
   );
