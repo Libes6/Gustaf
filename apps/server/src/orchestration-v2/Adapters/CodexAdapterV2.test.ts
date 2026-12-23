@@ -1,3 +1,4 @@
+import { automationLaunchArgs } from "./automationStdio.ts";
 import { historyResponseItems } from "@t3tools/provider-core/server/handoffBudget";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import {
@@ -2827,6 +2828,8 @@ describe("CodexAdapterV2 post-settle continuation", () => {
               ? {}
               : {
                   "mcp_servers.maestro.cwd": cwd,
+                  "mcp_servers.maestro.command": "/bin/sh",
+                  "mcp_servers.maestro.args": automationLaunchArgs("/opt/bin/maestro", ["mcp"]),
                   ...((yield* HostProcess.Platform) === "darwin"
                     ? { "mcp_servers.maestro.env.MAESTRO_OPTS": "-XX:+UseSerialGC -Xms16m" }
                     : {}),

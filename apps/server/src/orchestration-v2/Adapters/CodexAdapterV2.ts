@@ -1,3 +1,4 @@
+import { automationLaunchArgs } from "./automationStdio.ts";
 import { pipe } from "effect/Function";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import { brokenRuntimeError } from "../../provider/providerCompatibility.ts";
@@ -1759,6 +1760,7 @@ interface StdioServer {
   readonly threadScoped: boolean;
   readonly automationCwd?: string | undefined;
   readonly compactMaestro?: boolean;
+  readonly discoveryArgs?: readonly string[] | undefined;
   readonly launchArgs?: readonly string[] | undefined;
 }
 
@@ -1861,6 +1863,8 @@ function codexStdioMcpServers(
       Object.entries(origins).every(
         ([key, layer]) => !key.startsWith(prefix) || layer.name.type === "user",
       );
+    const launchArgs =
+      platform === "win32" ? undefined : directAutomationArgs(server.command, args);
     return [
       {
         name,
@@ -1876,7 +1880,11 @@ function codexStdioMcpServers(
             "JDK_JAVA_OPTIONS",
           ].every((key) => environment[key] === undefined),
         automationCwd: globalClient ? `${stateDir}/mcp-automation/${name}` : undefined,
-        launchArgs: platform === "win32" ? undefined : directAutomationArgs(server.command, args),
+        discoveryArgs:
+          globalClient && Array.isArray(args)
+            ? automationLaunchArgs(launchArgs ? "/bin/sh" : server.command, launchArgs ?? args)
+            : undefined,
+        launchArgs,
         threadScoped: !isAutomationClient(server.command, args),
       },
     ];
@@ -2559,7 +2567,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   ? fileSystem
                       .makeDirectory(server.automationCwd, { recursive: true, mode: 0o700 })
                       .pipe(
-                        Effect.as(server),
+                        Effect.as({
+                          ...server,
+                          launchArgs: server.discoveryArgs ?? server.launchArgs,
+                        }),
                         Effect.orElseSucceed(() => ({ ...server, automationCwd: undefined })),
                       )
                   : Effect.succeed(server),
