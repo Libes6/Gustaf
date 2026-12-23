@@ -2762,6 +2762,17 @@ describe("CodexAdapterV2 post-settle continuation", () => {
                 result: {
                   config: {
                     mcp_servers: {
+                      node_repl: {
+                        command:
+                          "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node_repl",
+                        args: [],
+                        env: { NODE_REPL_LAZY_TRUSTED_WORKER: "1" },
+                      },
+                      sentry: {
+                        command: "node",
+                        args: ["/plugins/sentry-selfhosted-mcp/dist/index.js"],
+                        env: { SENTRY_AUTH_TOKEN: "fixture" },
+                      },
                       envprobe: { command: "python3", env: { FOO: "bar" } },
                       preview: { command: "npx", args: ["@playwright/mcp", "--port=3131"] },
                       maestro: { command: "/opt/bin/maestro", args: ["mcp"] },
@@ -2773,6 +2784,14 @@ describe("CodexAdapterV2 post-settle continuation", () => {
                     },
                   },
                   origins: {
+                    "mcp_servers.node_repl.command": {
+                      name: { type: "user", file: "/home/test/config.toml" },
+                      version: "1",
+                    },
+                    "mcp_servers.sentry.command": {
+                      name: { type: "user", file: "/home/test/config.toml" },
+                      version: "1",
+                    },
                     "mcp_servers.maestro.command": {
                       name: { type: "user", file: "/home/test/config.toml" },
                       version: "1",
@@ -2823,6 +2842,20 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             "mcp_servers.envprobe.env.T3CODE_MCP_SERVER": "1",
             "mcp_servers.preview.env.T3CODE_THREAD_ID": `thread-${scenario}`,
             "mcp_servers.preview.env.T3CODE_MCP_SERVER": "1",
+            "mcp_servers.node_repl.env.T3CODE_MCP_SERVER": "1",
+            "mcp_servers.sentry.env.T3CODE_MCP_SERVER": "1",
+            ...((yield* HostProcess.Platform) === "win32"
+              ? {
+                  "mcp_servers.node_repl.env.T3CODE_THREAD_ID": `thread-${scenario}`,
+                  "mcp_servers.sentry.env.T3CODE_THREAD_ID": `thread-${scenario}`,
+                }
+              : {
+                  "mcp_servers.sentry.cwd": String(cwd).replace(/maestro$/, "sentry"),
+                  "mcp_servers.sentry.command": "/bin/sh",
+                  "mcp_servers.sentry.args": automationLaunchArgs("node", [
+                    "/plugins/sentry-selfhosted-mcp/dist/index.js",
+                  ]),
+                }),
             "mcp_servers.maestro.env.T3CODE_MCP_SERVER": "1",
             ...((yield* HostProcess.Platform) === "win32"
               ? {}

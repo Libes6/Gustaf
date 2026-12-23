@@ -1852,17 +1852,38 @@ function codexStdioMcpServers(
       return [];
     const args = "args" in server ? server.args : undefined;
     const prefix = `mcp_servers.${name}.`;
-    const globalClient =
+    const userLocal =
       platform !== "win32" &&
       /^[a-zA-Z0-9_-]+$/.test(name) &&
       !("enabled" in server && server.enabled === false) &&
-      globalAutomationClient(server.command, args) &&
-      !["cwd", "env", "env_vars"].some((key) => key in server) &&
+      !("cwd" in server) &&
+      !("env_vars" in server) &&
       (!("environment_id" in server) || server.environment_id === "local") &&
       origins[prefix + "command"]?.name.type === "user" &&
       Object.entries(origins).every(
         ([key, layer]) => !key.startsWith(prefix) || layer.name.type === "user",
       );
+    const sentry =
+      userLocal &&
+      server.command === "node" &&
+      Array.isArray(args) &&
+      args.length === 1 &&
+      typeof args[0] === "string" &&
+      /^\/.*\/sentry-selfhosted-mcp\/dist\/index\.js$/.test(args[0]) &&
+      (!("env" in server) ||
+        (server.env !== null &&
+          typeof server.env === "object" &&
+          Object.keys(server.env).every((key) =>
+            ["SENTRY_AUTH_TOKEN", "SENTRY_URL", "SENTRY_BASE_URL"].includes(key),
+          )));
+    // Preserve the REPL's workspace and native transport. Only the catalog can be reused.
+    const repl =
+      userLocal &&
+      name === "node_repl" &&
+      server.command === "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node_repl" &&
+      (args === undefined || (Array.isArray(args) && args.length === 0));
+    const globalClient =
+      sentry || (userLocal && !("env" in server) && globalAutomationClient(server.command, args));
     const launchArgs =
       platform === "win32" ? undefined : directAutomationArgs(server.command, args);
     return [
@@ -1885,7 +1906,7 @@ function codexStdioMcpServers(
             ? automationLaunchArgs(launchArgs ? "/bin/sh" : server.command, launchArgs ?? args)
             : undefined,
         launchArgs,
-        threadScoped: !isAutomationClient(server.command, args),
+        threadScoped: !repl && !sentry && !isAutomationClient(server.command, args),
       },
     ];
   });
