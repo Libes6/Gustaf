@@ -1185,13 +1185,19 @@ export class BoundedTerminalHistory {
     };
   }
 
+  get retainedBytes() {
+    return this.byteLength;
+  }
+
   value(): string {
     if (this.cachedValue !== null) return this.cachedValue;
-    this.cachedValue = this.chunks
+    const value = this.chunks
       .slice(this.start)
       .map((chunk) => chunk!.data)
       .join("");
-    return this.cachedValue;
+    // Large replays otherwise keep both the chunks and a flattened copy alive.
+    if (this.byteLength <= 64 * 1024) this.cachedValue = value;
+    return value;
   }
 }
 
@@ -1723,6 +1729,7 @@ interface TerminalManagerOptions {
   subprocessPollIntervalMs?: number;
   processKillGraceMs?: number;
   maxRetainedInactiveSessions?: number;
+  maxInactiveHistoryBytes?: number;
   registerTerminalProcesses?: (input: {
     readonly threadId: string;
     readonly terminalId: string;
@@ -1967,6 +1974,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const subprocessPollIntervalMs =
     options.subprocessPollIntervalMs ?? DEFAULT_SUBPROCESS_POLL_INTERVAL_MS;
   const processKillGraceMs = options.processKillGraceMs ?? DEFAULT_PROCESS_KILL_GRACE_MS;
+  const maxInactiveHistoryBytes = options.maxInactiveHistoryBytes ?? 64 * 1024 * 1024;
   const maxRetainedInactiveSessions =
     options.maxRetainedInactiveSessions ?? DEFAULT_MAX_RETAINED_INACTIVE_SESSIONS;
   const registerTerminalProcesses = options.registerTerminalProcesses ?? (() => Effect.void);
@@ -2593,7 +2601,14 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         const inactiveSessions = [...state.sessions.values()].filter(
           (session) => session.status !== "running",
         );
-        if (inactiveSessions.length <= maxRetainedInactiveSessions) {
+        let retainedBytes = inactiveSessions.reduce(
+          (total, session) => total + session.history.retainedBytes,
+          0,
+        );
+        if (
+          inactiveSessions.length <= maxRetainedInactiveSessions &&
+          retainedBytes <= maxInactiveHistoryBytes
+        ) {
           return [undefined, state] as const;
         }
 
@@ -2606,8 +2621,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
         const sessions = new Map(state.sessions);
 
-        const toEvict = inactiveSessions.length - maxRetainedInactiveSessions;
-        for (const session of inactiveSessions.slice(0, toEvict)) {
+        let remaining = inactiveSessions.length;
+        for (const session of inactiveSessions) {
+          if (remaining <= maxRetainedInactiveSessions && retainedBytes <= maxInactiveHistoryBytes)
+            break;
+          retainedBytes -= session.history.retainedBytes;
+          remaining--;
           const key = toSessionKey(session.threadId, session.terminalId);
           sessions.delete(key);
           closedSessionKeys.add(key);

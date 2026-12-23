@@ -260,50 +260,47 @@ export function planAttachmentClaim(input: {
   };
 }
 
-export function sweepStalePendingAttachments(input: {
+export async function sweepStalePendingAttachments(input: {
   readonly attachmentsDir: string;
   readonly nowMs: number;
-}): { readonly deleted: number } {
-  let entries: string[];
-  try {
-    entries = NodeFS.readdirSync(input.attachmentsDir);
-  } catch {
-    return { deleted: 0 };
-  }
-
+}): Promise<{ readonly deleted: number }> {
   let deleted = 0;
-  for (const entry of entries) {
-    const isPartial = entry.endsWith(".part");
-    if (!isPartial) {
-      const attachmentId = parseAttachmentIdFromRelativePath(
-        entry.endsWith(".txt") && entry.slice(0, -4).includes(".") ? entry.slice(0, -4) : entry,
-      );
-      if (
-        !attachmentId ||
-        parseThreadSegmentFromAttachmentId(attachmentId) !== PENDING_ATTACHMENT_THREAD_SEGMENT
-      ) {
+  try {
+    const entries = await NodeFS.promises.opendir(input.attachmentsDir, { bufferSize: 128 });
+    for await (const { name: entry } of entries) {
+      const isPartial = entry.endsWith(".part");
+      if (!isPartial) {
+        const attachmentId = parseAttachmentIdFromRelativePath(
+          entry.endsWith(".txt") && entry.slice(0, -4).includes(".") ? entry.slice(0, -4) : entry,
+        );
+        if (
+          !attachmentId ||
+          parseThreadSegmentFromAttachmentId(attachmentId) !== PENDING_ATTACHMENT_THREAD_SEGMENT
+        ) {
+          continue;
+        }
+      }
+
+      const resolved = resolveAttachmentRelativePath({
+        attachmentsDir: input.attachmentsDir,
+        relativePath: entry,
+      });
+      if (!resolved) {
+        continue;
+      }
+      try {
+        const maxAgeMs = isPartial ? PARTIAL_UPLOAD_MAX_AGE_MS : PENDING_ATTACHMENT_MAX_AGE_MS;
+        if (input.nowMs - (await NodeFS.promises.stat(resolved)).mtimeMs > maxAgeMs) {
+          await NodeFS.promises.unlink(resolved);
+          deleted += 1;
+        }
+      } catch {
         continue;
       }
     }
-
-    const resolved = resolveAttachmentRelativePath({
-      attachmentsDir: input.attachmentsDir,
-      relativePath: entry,
-    });
-    if (!resolved) {
-      continue;
-    }
-    try {
-      const maxAgeMs = isPartial ? PARTIAL_UPLOAD_MAX_AGE_MS : PENDING_ATTACHMENT_MAX_AGE_MS;
-      if (input.nowMs - NodeFS.statSync(resolved).mtimeMs > maxAgeMs) {
-        NodeFS.unlinkSync(resolved);
-        deleted += 1;
-      }
-    } catch {
-      continue;
-    }
+  } catch {
+    /* The directory can disappear during cleanup. */
   }
-
   return { deleted };
 }
 

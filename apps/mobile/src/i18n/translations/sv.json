@@ -1,5 +1,4 @@
 {
-  "5428216b468bdbf4": "Installera på Wear OS-klocka",
   "0f9a9eddbdbb6106": "Godkänn enhet",
   "7eb111638ce453ee": "Godkänn {name}",
   "574db8e2270d6053": "Lita på den här enheten",
@@ -6078,7 +6077,6 @@
   "2a78a93c50645113": "Failed to read the shared thread.",
   "698660ac3ef7359b": "The guest link changed while it was being created.",
   "3d4320b2497d393d": "Det gick inte att öppna kameran.",
-  "fd1316b1f627872b": "Godkännande behövs",
   "59f966aa950ca7e5": "Markera trådar",
   "13e6f2309e418404": "Markera som klar",
   "1a27069ef2a35358": "Automatically update provider CLIs",

@@ -1344,7 +1344,6 @@ export function createEnvironmentThreadStateAtoms<R, E>(
 
 export * from "./archivedThreads.ts";
 export * from "./checkpointDiff.ts";
-export { ThreadSnapshotLoader };
 export * as BoundedThreadSnapshotLoader from "./boundedThreadSnapshotHttp.ts";
 export * as ThreadHistoryController from "./threadHistoryController.ts";
 export type { ThreadHistoryLoadEarlierResult } from "./threadHistoryController.ts";

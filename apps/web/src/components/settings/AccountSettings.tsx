@@ -2,7 +2,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { LogInIcon, UserIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import type { RelayTrustStatus } from "@t3tools/client-runtime/gustaf-relay";
+import { createTrustPolling, type RelayTrustStatus } from "@t3tools/client-runtime/gustaf-relay";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { relayHostEnvironment } from "../../state/relayHost";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -89,31 +89,27 @@ function AccountSettings({ account }: { account: ShellAccount }) {
   const [pending, setPending] = useState<Pending>(null);
   const [trust, setTrust] = useState<RelayTrustStatus | null>(null);
   const deviceId = query.data?.devices?.find((device) => device.current)?.id;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A new laptop publishes its request to the account service.
+  const poller = useRef<ReturnType<typeof createTrustPolling> | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Observe laptop approvals while the account window is visible.
   useEffect(() => {
     if (!deviceId || !desktopRelay) return;
-    let active = true;
-    const refresh = () =>
-      desktopRelay!.trustStatus().then(
-        (value) => {
-          if (active) setTrust(value);
-        },
-        () => {
-          if (active) setTrust(null);
-        },
-      );
-    void refresh();
-    const timer = setInterval(() => void refresh(), 5000);
+    const polling = createTrustPolling(desktopRelay, setTrust);
+    poller.current = polling;
+    const sync = () => polling.setActive(!document.hidden);
+    sync();
+    document.addEventListener("visibilitychange", sync);
     return () => {
-      active = false;
-      clearInterval(timer);
+      document.removeEventListener("visibilitychange", sync);
+      polling.setActive(false);
+      poller.current = null;
     };
   }, [deviceId]);
   const self = trust?.devices.find((device) => device.id === deviceId && device.id === trust.self);
   const changeTrust = async (work: () => Promise<unknown>) => {
     try {
       await work();
-      setTrust(await desktopRelay!.trustStatus());
+      const polling = poller.current;
+      if (polling) await polling.refresh();
     } catch (error) {
       toastManager.add({
         type: "error",

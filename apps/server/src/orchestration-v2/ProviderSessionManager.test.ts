@@ -625,6 +625,11 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
             : {
                 hasPendingBackgroundWorkForThread: () => options.hasPendingBackgroundWorkForThread!,
               }),
+          mcpApps: {
+            listTools: () => Effect.succeed([]),
+            callTool: () => unimplemented("unused"),
+            readResource: () => Effect.never,
+          },
           ensureThread: () => unimplemented("ensureThread unused in test"),
           resumeThread: (threadInput) =>
             Ref.update(state, (current) => ({
@@ -6980,6 +6985,20 @@ it.effect(
           modelSelection,
           runtimePolicy,
         });
+        yield* TestClock.adjust("1 minute");
+        assert.deepEqual(yield* Queue.poll(unloads), Option.some("unload:native-shared-a"));
+
+        const pendingRead = yield* runtime
+          .mcpApps!.readResource({
+            providerThread: providerThreadA,
+            server: "probe",
+            uri: "test://slow",
+          })
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        yield* runtime.mcpApps!.listTools({ providerThread: providerThreadA, server: "probe" });
+        yield* TestClock.adjust("1 minute");
+        assert.deepEqual(yield* Queue.poll(unloads), Option.none());
+        yield* Fiber.interrupt(pendingRead);
         yield* TestClock.adjust("1 minute");
         assert.deepEqual(yield* Queue.poll(unloads), Option.some("unload:native-shared-a"));
       }).pipe(

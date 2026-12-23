@@ -98,7 +98,7 @@ const RELEASE_SCOPE_CLOSE_TIMEOUT_MS = 30 * 1000;
 export const PROVIDER_INTERRUPT_TIMEOUT_MS = 15 * 1000;
 
 const busyTurnPrefix = (providerThreadId: ProviderThreadId) => `${providerThreadId}#`;
-const busyTurnKey = (providerThreadId: ProviderThreadId, runOrdinal: number) =>
+const busyTurnKey = (providerThreadId: ProviderThreadId, runOrdinal: number | `mcp:${number}`) =>
   `${busyTurnPrefix(providerThreadId)}${runOrdinal}`;
 interface OwnBusyTurns {
   readonly providerThreadIds: ReadonlyArray<ProviderThreadId>;
@@ -2326,7 +2326,7 @@ export const layerWithOptions = (
       const markIdle = (
         providerSessionId: ProviderSessionId,
         providerThreadId: ProviderThreadId,
-        runOrdinal: number,
+        runOrdinal: number | `mcp:${number}`,
       ) =>
         withActivityError(
           providerSessionId,
@@ -2910,8 +2910,59 @@ export const layerWithOptions = (
               ),
             ),
           );
+        // A card can resume an unloaded native thread without a turn. Hold it through
+        // concurrent calls and re-arm both idle timers even on cancellation.
+        let nextMcpRequest = 0;
+        const withMcpActivity = <A, E>(
+          providerThread: OrchestrationV2ProviderThread,
+          request: Effect.Effect<A, E>,
+        ) =>
+          Effect.suspend(() => {
+            const threadId = providerThread.appThreadId;
+            const key = `mcp:${++nextMcpRequest}` as const;
+            const unavailable = (cause?: unknown) =>
+              new ProviderAdapter.ProviderAdapterProtocolError({
+                driver: runtime.driver,
+                detail: "MCP application session unavailable.",
+                cause,
+              });
+            return Effect.acquireUseRelease(
+              markBusy(providerSessionId, busyTurnKey(providerThread.id, key), runtime).pipe(
+                Effect.mapError(unavailable),
+                Effect.flatMap((marked) => (marked ? Effect.void : Effect.fail(unavailable()))),
+              ),
+              () =>
+                threadId === null
+                  ? request
+                  : ensureThreadAttached({
+                      providerSessionId,
+                      threadId,
+                      providerInstanceId: runtime.instanceId,
+                    }).pipe(
+                      Effect.mapError(unavailable),
+                      Effect.andThen(
+                        holdThreadLoaded({ providerSessionId, threadId, providerThread }),
+                      ),
+                      Effect.andThen(request),
+                    ),
+              () =>
+                observeActivity(
+                  providerSessionId,
+                  markIdle(providerSessionId, providerThread.id, key),
+                ),
+            );
+          });
+        const apps = runtime.mcpApps;
         return {
           ...runtime,
+          ...(apps && {
+            mcpApps: {
+              listTools: (input) => withMcpActivity(input.providerThread, apps.listTools(input)),
+              callTool: (input) => withMcpActivity(input.providerThread, apps.callTool(input)),
+              readResource: (input) =>
+                withMcpActivity(input.providerThread, apps.readResource(input)),
+            },
+          }),
           // Pi replaces its session snapshot as metadata changes.
           get providerSession() {
             return runtime.providerSession;

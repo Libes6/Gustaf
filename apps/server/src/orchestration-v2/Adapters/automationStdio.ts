@@ -4,7 +4,15 @@ export const automationStdio = String.raw`
 const {spawn} = require("node:child_process");
 const {createInterface} = require("node:readline");
 const [command, ...args] = process.argv.slice(1);
-let child, init, initialized, catalog, timer, replay, used = false;
+let child, init, initialized, timer, replay, used = false, catalogReady = false;
+const pending = new Map(), paged = new Set();
+const discovery = new Set(["initialize","ping","server/discover","tools/list","resources/list","resources/templates/list","prompts/list"]);
+function retireWhenIdle() {
+  clearTimeout(timer);
+  if (!used && initialized && init?.version && catalogReady && !replay && !pending.size && !paged.size && child) {
+    timer = setTimeout(close, 5000);
+  }
+}
 function send(proc, line) {
   proc.stdin.write(line + "\n");
 }
@@ -35,16 +43,20 @@ function start() {
           process.exit(1);
         }
         send(proc, initialized);
-        for (const pending of replay) send(proc, pending);
+        for (const queued of replay) send(proc, queued);
         replay = undefined;
+        retireWhenIdle();
         return;
       }
       if (msg && msg.method && msg.id != null) used = true;
-      if (msg && init && msg.id === init.id && msg.result) init.version = msg.result.protocolVersion;
-      if (!used && initialized && init?.version && msg?.id === catalog && catalog != null &&
-          Array.isArray(msg.result?.tools) && !msg.result.nextCursor) {
-        clearTimeout(timer);
-        timer = setTimeout(() => { if (!used && child === proc) close(); }, 5000);
+      if (msg && !msg.method && pending.has(msg.id)) {
+        const method = pending.get(msg.id);
+        pending.delete(msg.id);
+        if (method === "initialize" && msg.result) init.version = msg.result.protocolVersion;
+        if (msg.result?.nextCursor) paged.add(method);
+        else paged.delete(method);
+        if (method === "tools/list" && Array.isArray(msg.result?.tools)) catalogReady = true;
+        retireWhenIdle();
       }
     }
     process.stdout.write(line + "\n");
@@ -52,28 +64,34 @@ function start() {
 }
 const input = createInterface({input:process.stdin});
 input.on("line", line => {
-  if (replay) { used = true; replay.push(line); return; }
-  if (!child && initialized) {
-    const request = JSON.parse(line);
-    if (request.method === "ping") {
-      process.stdout.write(JSON.stringify({jsonrpc:"2.0",id:request.id,result:{}}) + "\n");
+  if (!used) {
+    const msg = JSON.parse(line);
+    if (!child && initialized && msg.method === "ping") {
+      process.stdout.write(JSON.stringify({jsonrpc:"2.0",id:msg.id,result:{}}) + "\n");
       return;
     }
-    used = request.method !== "tools/list";
-    if (!used) catalog = request.id;
+    clearTimeout(timer);
+    if (msg.method === "notifications/initialized") initialized = line;
+    else if (msg.method === "notifications/cancelled") {
+      pending.delete(msg.params?.requestId);
+      if (!child) return;
+    } else if (discovery.has(msg.method)) {
+      if (msg.method === "initialize") init = {id:msg.id, line};
+      if (msg.id != null) pending.set(msg.id, msg.method);
+    } else {
+      used = true;
+      pending.clear();
+    }
+  }
+  if (replay) { replay.push(line); return; }
+  if (!child && initialized) {
     replay = [line];
     start();
     send(child, init.line);
     return;
   }
   if (!child) start();
-  if (!used) {
-    const msg = JSON.parse(line);
-    if (msg.method === "initialize") init = {id:msg.id, line};
-    else if (msg.method === "notifications/initialized") initialized = line;
-    else if (msg.method === "tools/list") catalog = msg.id;
-    else if (!["ping", "server/discover", "resources/list", "resources/templates/list", "prompts/list"].includes(msg.method)) used = true;
-  }
+  if (!used) retireWhenIdle();
   send(child, line);
 });
 input.on("close", close);

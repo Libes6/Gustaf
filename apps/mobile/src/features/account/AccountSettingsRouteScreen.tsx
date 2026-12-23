@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
-import type { RelayTrustStatus } from "@t3tools/client-runtime/gustaf-relay";
+import { useIsFocused } from "@react-navigation/native";
+import { useEffect, useRef, useState } from "react";
+import { createTrustPolling, type RelayTrustStatus } from "@t3tools/client-runtime/gustaf-relay";
 import { gustafRelay } from "../relay/relayPool";
 import Constants from "expo-constants";
 import { Image } from "expo-image";
 import { msg, T, useGT, useMessages } from "gt-react-native";
-import { Platform, View } from "react-native";
+import { AppState, Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -84,31 +85,29 @@ function SignedInAccount(props: { readonly user: AccountUser }) {
   const [trust, setTrust] = useState<RelayTrustStatus | null>(null);
   const [trustError, setTrustError] = useState<string | null>(null);
   const self = trust?.devices.find((d) => d.id === trust.self && d.id === account.phoneDeviceId);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Other devices request approval while Account is open.
+  const poller = useRef<ReturnType<typeof createTrustPolling> | null>(null);
+  const focused = useIsFocused();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Observe laptop approvals only while the account screen is visible.
   useEffect(() => {
-    if (!account.phoneDeviceId) return;
-    let active = true;
-    const refresh = () =>
-      gustafRelay.trustStatus().then(
-        (value) => {
-          if (active) setTrust(value);
-        },
-        () => {
-          if (active) setTrust(null);
-        },
-      );
-    void refresh();
-    const timer = setInterval(() => void refresh(), 5000);
+    if (!account.phoneDeviceId || !focused) return;
+    const polling = createTrustPolling(gustafRelay, setTrust);
+    poller.current = polling;
+    polling.setActive(AppState.currentState === "active");
+    const subscription = AppState.addEventListener("change", (state) =>
+      polling.setActive(state === "active"),
+    );
     return () => {
-      active = false;
-      clearInterval(timer);
+      subscription.remove();
+      polling.setActive(false);
+      poller.current = null;
     };
-  }, [account.phoneDeviceId]);
+  }, [account.phoneDeviceId, focused]);
   const changeTrust = async (work: () => Promise<unknown>) => {
     try {
       setTrustError(null);
       await work();
-      setTrust(await gustafRelay.trustStatus());
+      const polling = poller.current;
+      if (polling) await polling.refresh();
     } catch (cause) {
       setTrustError(String(cause));
     }

@@ -74,14 +74,20 @@ export const issueAttachmentUploadUrl = Effect.fn("AttachmentUpload.issueUrl")(f
     previousSweep === undefined ||
     nowMs - previousSweep >= PENDING_ATTACHMENT_SWEEP_INTERVAL_MS
   ) {
-    lastPendingSweepByDirectory.set(config.attachmentsDir, nowMs);
-    const swept = sweepStalePendingAttachments({
-      attachmentsDir: config.attachmentsDir,
-      nowMs,
-    });
-    if (swept.deleted > 0) {
-      yield* Effect.logInfo("Removed expired attachment uploads.", { deleted: swept.deleted });
-    }
+    lastPendingSweepByDirectory.set(config.attachmentsDir, Infinity);
+    yield* Effect.promise(() =>
+      sweepStalePendingAttachments({ attachmentsDir: config.attachmentsDir, nowMs }),
+    ).pipe(
+      Effect.flatMap(({ deleted }) =>
+        deleted > 0
+          ? Effect.logInfo("Removed expired attachment uploads.", { deleted })
+          : Effect.void,
+      ),
+      Effect.ensuring(
+        Effect.sync(() => lastPendingSweepByDirectory.set(config.attachmentsDir, nowMs)),
+      ),
+      Effect.forkDetach,
+    );
   }
 
   const attachmentType = input.type ?? "image";

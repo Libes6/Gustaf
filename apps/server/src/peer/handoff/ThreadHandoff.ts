@@ -1,3 +1,6 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Fetch needs a file-backed Blob to retain Content-Length without buffering.
+import * as NodeFS from "node:fs";
+import * as HttpBody from "effect/http/HttpBody";
 import {
   CommandId,
   type EnvironmentId,
@@ -22,7 +25,6 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
@@ -488,19 +490,17 @@ const make = Effect.gen(function* () {
           (error) => new ThreadHandoffError({ reason: "failed", message: error.message }),
         ),
       );
-    const bytes = yield* fileSystem.readFile(packed.bundlePath).pipe(
-      Effect.mapError(
-        () =>
-          new ThreadHandoffError({
-            reason: "failed",
-            message: "The bundle could not be read.",
-          }),
-      ),
-    );
+    const body = yield* Effect.tryPromise({
+      try: () => NodeFS.openAsBlob(packed.bundlePath, { type: "application/x-git-bundle" }),
+      catch: () =>
+        new ThreadHandoffError({ reason: "failed", message: "The bundle could not be read." }),
+    });
     const response = yield* httpClient
       .execute(
         HttpClientRequest.post(`${resolved.url}${prepared.relativeUrl}`).pipe(
-          HttpClientRequest.setBody(HttpBody.uint8Array(bytes, "application/x-git-bundle")),
+          HttpClientRequest.setBody(
+            HttpBody.raw(body, { contentType: body.type, contentLength: body.size }),
+          ),
         ),
       )
       .pipe(

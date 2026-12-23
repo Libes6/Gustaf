@@ -259,6 +259,7 @@ interface CreateManagerOptions {
     typeof TerminalManager.makeWithOptions
   >[0]["registerTerminalProcesses"];
   maxRetainedInactiveSessions?: number;
+  maxInactiveHistoryBytes?: number;
   historyByteLimit?: number;
   ptyAdapter?: FakePtyAdapter;
   resolveProviderInstanceEnvironment?: Parameters<
@@ -313,6 +314,9 @@ const createManager = (
         ...(options.registerTerminalProcesses !== undefined
           ? { registerTerminalProcesses: options.registerTerminalProcesses }
           : {}),
+        ...(options.maxInactiveHistoryBytes === undefined
+          ? {}
+          : { maxInactiveHistoryBytes: options.maxInactiveHistoryBytes }),
         ...(options.maxRetainedInactiveSessions !== undefined
           ? { maxRetainedInactiveSessions: options.maxRetainedInactiveSessions }
           : {}),
@@ -953,6 +957,33 @@ it.layer(
         "snapshot",
         "closed",
       ]);
+      expect(ptyAdapter.spawnInputs).toHaveLength(2);
+    }),
+  );
+
+  it.effect("evicts inactive history by bytes without closing a running terminal", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter } = yield* createManager(5, { maxInactiveHistoryBytes: 3 });
+      const exited = yield* Deferred.make<void>();
+      const off = yield* manager.subscribe((event) =>
+        event.type === "exited"
+          ? Deferred.succeed(exited, undefined).pipe(Effect.asVoid)
+          : Effect.void,
+      );
+      yield* Effect.addFinalizer(() => Effect.sync(off));
+      yield* manager.open(openInput());
+      ptyAdapter.processes[0]!.emitData("ёж");
+      ptyAdapter.processes[0]!.emitExit({ exitCode: 0, signal: 0 });
+      yield* Deferred.await(exited);
+      yield* manager.open(openInput({ threadId: "thread-2" }));
+      const events: string[] = [];
+      const unsubscribe = yield* manager.attachStream({ ...openInput(), resume: true }, (event) =>
+        Effect.sync(() => {
+          events.push(event.type);
+        }),
+      );
+      yield* Effect.addFinalizer(() => Effect.sync(unsubscribe));
+      expect(events).toEqual(["closed"]);
       expect(ptyAdapter.spawnInputs).toHaveLength(2);
     }),
   );

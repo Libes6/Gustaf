@@ -895,8 +895,7 @@ effectIt.effect.each(["linux", "darwin"] as const)(
     const agentPort = 43_124;
     const otherPort = 43_125;
     // The agent CLI has the thread in its environment too; its own port is not a server.
-    const agentListener =
-      `p4242\ncnode\nn127.0.0.1:${agentPort}\n` + `p4300\ncagy\nn127.0.0.1:43126\n`;
+    const agentListener = `p4242\ncnode\nn127.0.0.1:${agentPort}\np4300\ncagy\nn127.0.0.1:43126\n`;
     const otherListener = `p5000\ncpostgres\nn127.0.0.1:${otherPort}\n`;
     let lsofStdout = otherListener;
     let lsofFails = false;
@@ -1174,6 +1173,7 @@ effectIt.effect.each(["linux", "darwin"] as const)(
     const terminalThread = ThreadId.make("thread-terminal");
     const mcpThread = ThreadId.make("thread-mcp");
     const maestroThread = ThreadId.make("thread-maestro");
+    let scans = 0;
     let reused = false;
     const layer = layerScanner.pipe(
       Layer.provide(
@@ -1212,13 +1212,16 @@ effectIt.effect.each(["linux", "darwin"] as const)(
           Layer.succeed(ProcessRunner.ProcessRunner, {
             run: (input) => {
               if (input.command === "lsof") {
-                return Effect.succeed(
-                  processOutput(
-                    "p4242\ncnode\nn127.0.0.1:43130\n" +
-                      "p4300\ncclaude\nn127.0.0.1:43131\n" +
-                      "p4400\ncvite\nn127.0.0.1:43132\n" +
-                      "p4500\ncnode\nn127.0.0.1:43133\n" +
-                      "p4600\ncjava\nn127.0.0.1:9999\n",
+                scans++;
+                return Effect.yieldNow.pipe(
+                  Effect.as(
+                    processOutput(
+                      "p4242\ncnode\nn127.0.0.1:43130\n" +
+                        "p4300\ncclaude\nn127.0.0.1:43131\n" +
+                        "p4400\ncvite\nn127.0.0.1:43132\n" +
+                        "p4500\ncnode\nn127.0.0.1:43133\n" +
+                        "p4600\ncjava\nn127.0.0.1:9999\n",
+                    ),
                   ),
                 );
               }
@@ -1247,7 +1250,16 @@ effectIt.effect.each(["linux", "darwin"] as const)(
         processIds: [4400],
       });
 
-      expect(yield* scanner.hasAgentServerForThreads(new Set([agentThread]))).toBe(true);
+      expect(
+        yield* Effect.all(
+          [
+            scanner.hasAgentServerForThreads(new Set([agentThread])),
+            scanner.hasAgentServerForThreads(new Set([otherThread])),
+          ],
+          { concurrency: "unbounded" },
+        ),
+      ).toEqual([true, false]);
+      expect(scans).toBe(1);
       // Agent CLI's own port and terminal-owned servers do not count as agent servers.
       expect(yield* scanner.hasAgentServerForThreads(new Set([otherThread]))).toBe(false);
       expect(yield* scanner.hasAgentServerForThreads(new Set([terminalThread]))).toBe(false);

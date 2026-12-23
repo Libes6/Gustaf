@@ -218,6 +218,13 @@ describe("relay tunnel", () => {
     const first = await poolFetch(`${base}/api/echo`, { method: "POST", body: "a" });
     expect(await first.json()).toMatchObject({ url: "/api/echo", body: "a" });
 
+    const upload = "bundle".repeat(20000);
+    const result = await poolFetch(`${base}/api/echo`, {
+      method: "POST",
+      body: new Blob([upload]),
+    });
+    expect(await result.json()).toMatchObject({ body: upload });
+
     const socket = pool.createWebSocket(`${base.replace("https", "wss")}/ws`);
     const reply = Promise.withResolvers<unknown>();
     socket.addEventListener("open", () => socket.send("hi"));

@@ -316,7 +316,13 @@ export class RelayTunnelClient {
     new Headers(init?.headers ?? fromRequest?.headers).forEach((value, name) =>
       headers.push([name, value]),
     );
-    const body = await readRequestBody(init?.body, fromRequest, method);
+    const body =
+      typeof Blob !== "undefined" &&
+      init?.body instanceof Blob &&
+      method !== "GET" &&
+      method !== "HEAD"
+        ? init.body
+        : await readRequestBody(init?.body, fromRequest, method);
     const signal = init?.signal ?? fromRequest?.signal ?? null;
     if (this.#closed) throw new TypeError(this.#closed.message);
     this.#probeIfQuiet();
@@ -332,16 +338,6 @@ export class RelayTunnelClient {
         headers,
       }),
     );
-    for (let offset = 0; offset < body.length; offset += TUNNEL_CHUNK) {
-      this.#sendTunnel(
-        encodeTunnelMessage(
-          TunnelMessageType.data,
-          stream,
-          body.subarray(offset, offset + TUNNEL_CHUNK),
-        ),
-      );
-    }
-    this.#sendTunnel(encodeTunnelMessage(TunnelMessageType.end, stream));
     const abort = () => {
       this.#sendTunnel(encodeTunnelJson(TunnelMessageType.reset, stream, { message: "aborted" }));
       const error = new Error("The request was aborted.");
@@ -350,8 +346,43 @@ export class RelayTunnelClient {
     };
     if (signal?.aborted) abort();
     else signal?.addEventListener("abort", abort, { once: true });
+    if (this.#http.has(stream)) {
+      if (body instanceof Uint8Array) {
+        for (let offset = 0; offset < body.length; offset += TUNNEL_CHUNK) {
+          this.#sendTunnel(
+            encodeTunnelMessage(
+              TunnelMessageType.data,
+              stream,
+              body.subarray(offset, offset + TUNNEL_CHUNK),
+            ),
+          );
+        }
+        this.#sendTunnel(encodeTunnelMessage(TunnelMessageType.end, stream));
+      } else {
+        void this.#uploadBlob(stream, body).catch((error) => {
+          if (!this.#http.has(stream)) return;
+          this.#sendTunnel(
+            encodeTunnelJson(TunnelMessageType.reset, stream, { message: "read failed" }),
+          );
+          this.#finishHttp(stream, error instanceof Error ? error : new Error("Upload failed."));
+        });
+      }
+    }
     return response;
   };
+
+  async #uploadBlob(stream: number, body: Blob) {
+    for (let offset = 0; offset < body.size; offset += TUNNEL_CHUNK) {
+      while (this.#http.has(stream) && this.#socket.bufferedAmount > 1024 * 1024) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      if (!this.#http.has(stream)) return;
+      const bytes = await body.slice(offset, offset + TUNNEL_CHUNK).arrayBuffer();
+      if (!this.#http.has(stream)) return;
+      this.#sendTunnel(encodeTunnelMessage(TunnelMessageType.data, stream, new Uint8Array(bytes)));
+    }
+    this.#sendTunnel(encodeTunnelMessage(TunnelMessageType.end, stream));
+  }
 
   /** A `WebSocket` constructor bound to this tunnel; only the path and query of the URL matter. */
   createWebSocket(url: string | URL, protocols?: string | ReadonlyArray<string>): WebSocket {

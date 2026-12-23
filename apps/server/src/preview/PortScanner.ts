@@ -1021,11 +1021,9 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
     return yield* probeWebServers(listeners, configuredUrls);
   });
 
-  const hasAgentServerForThreads: PortDiscovery["Service"]["hasAgentServerForThreads"] = Effect.fn(
-    "PortDiscovery.hasAgentServerForThreads",
-  )(function* (threadIds) {
-    if (threadIds.size === 0 || !listenerDiscovery) return false;
-    return yield* scanSemaphore.withPermits(1)(
+  // Share only an in-flight probe. Even the next tick can see a reused PID.
+  const listeningAgentThreads = yield* Effect.cachedWithTTL(
+    scanSemaphore.withPermits(1)(
       Effect.gen(function* () {
         const state = yield* Ref.get(stateRef);
         const terminalOwners = terminalOwnersOf(state);
@@ -1040,11 +1038,10 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
           hostPlatform === "win32"
             ? ((yield* scanWindowsListeners(terminalOwners)) ?? [])
             : yield* scanUnixListeners((pids) => withAgentOwners(terminalOwners, pids, true));
-        return listeners.some(
-          (server) =>
-            server.terminal === null &&
-            server.agent != null &&
-            threadIds.has(server.agent.threadId),
+        return new Set(
+          listeners.flatMap((server) =>
+            server.terminal === null && server.agent != null ? [server.agent.threadId] : [],
+          ),
         );
       }).pipe(
         Effect.ensuring(
@@ -1059,7 +1056,15 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
           }),
         ),
       ),
-    );
+    ),
+    Duration.zero,
+  );
+  const hasAgentServerForThreads: PortDiscovery["Service"]["hasAgentServerForThreads"] = Effect.fn(
+    "PortDiscovery.hasAgentServerForThreads",
+  )(function* (threadIds) {
+    if (threadIds.size === 0 || !listenerDiscovery) return false;
+    const active = yield* listeningAgentThreads;
+    return [...threadIds].some((id) => active.has(id));
   });
 
   const scanSnapshot = (configuredUrls: ReadonlyArray<string>) =>

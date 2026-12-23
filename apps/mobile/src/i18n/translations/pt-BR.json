@@ -1,5 +1,4 @@
 {
-  "5428216b468bdbf4": "Instalar no relógio Wear OS",
   "0f9a9eddbdbb6106": "Aprovar dispositivo",
   "7eb111638ce453ee": "Aprovar {name}",
   "574db8e2270d6053": "Confiar neste dispositivo",
@@ -6072,7 +6071,6 @@
   "2a78a93c50645113": "Failed to read the shared thread.",
   "698660ac3ef7359b": "The guest link changed while it was being created.",
   "3d4320b2497d393d": "Não foi possível abrir a câmera.",
-  "fd1316b1f627872b": "Aprovação necessária",
   "59f966aa950ca7e5": "Selecionar threads",
   "13e6f2309e418404": "Concluir",
   "1a27069ef2a35358": "Automatically update provider CLIs",
