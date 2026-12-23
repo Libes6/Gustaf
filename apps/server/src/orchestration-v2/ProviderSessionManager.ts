@@ -2368,11 +2368,27 @@ export const layerWithOptions = (
           const key = sessionKey(providerSessionId);
           const entry = current.get(key);
           if (entry === undefined) return [undefined, current] as const;
-          const previous = entry.idleThreadUnloads.get(providerThreadId);
-          const next = update(previous);
+          let previous = entry.idleThreadUnloads.get(providerThreadId);
+          let next = update(previous);
+          if (next === undefined) return [previous, current] as const;
           const idleThreadUnloads = new Map(entry.idleThreadUnloads);
-          if (next === undefined) idleThreadUnloads.delete(providerThreadId);
-          else idleThreadUnloads.set(providerThreadId, next);
+          // A fresh load uses the adapter's ID until TurnStart restores the app's pending ID.
+          // Move the existing timer so it cannot unsubscribe the same native thread mid-turn.
+          if (previous === undefined) {
+            for (const [id, pending] of idleThreadUnloads) {
+              if (
+                pending.threadId !== next.threadId ||
+                providerThreadRuntimeKey(pending.providerThread) !==
+                  providerThreadRuntimeKey(next.providerThread)
+              )
+                continue;
+              idleThreadUnloads.delete(id);
+              previous = pending;
+              break;
+            }
+            if (previous !== undefined) next = { ...next, generation: previous.generation + 1 };
+          }
+          idleThreadUnloads.set(providerThreadId, next);
           const updated = new Map(current);
           updated.set(key, { ...entry, idleThreadUnloads });
           return [previous, updated] as const;
@@ -2529,6 +2545,7 @@ export const layerWithOptions = (
                   const latest = current.get(key);
                   if (
                     latest?.runtime !== entry.runtime ||
+                    hasBusyTurn(latest, input.providerThreadId) ||
                     latest.idleThreadUnloads.get(input.providerThreadId)?.generation !==
                       input.generation
                   ) {

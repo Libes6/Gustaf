@@ -12351,6 +12351,8 @@ exec "$bin" "$@"`,
   it.effect.each([
     "Codex completes it later",
     "its thread is unloaded",
+    "Codex closes its thread without turn/completed",
+    "Codex closes its thread before the Stop deadline",
     "Codex completes it after the session's Stop deadline",
     "Codex completes it after a second Stop fails",
   ] as const)("keeps a turn open after an unconfirmed Stop until %s", (ending) =>
@@ -12364,6 +12366,7 @@ exec "$bin" "$@"`,
         outputTokens: 5,
         reasoningOutputTokens: 1,
       };
+      const closesEarly = ending === "Codex closes its thread before the Stop deadline";
       const pastDeadline = ending === "Codex completes it after the session's Stop deadline";
       const harness = yield* makeCodexReplayHarness(
         makeCodexReplayTranscript({
@@ -12434,18 +12437,25 @@ exec "$bin" "$@"`,
                         },
                       ] satisfies Array<CodexReplay.CodexAppServerReplayEntry>)
                     : []),
-                  {
-                    type: "emit_inbound",
-                    label: "turn/completed",
-                    afterMs: 20_000,
-                    frame: {
-                      method: "turn/completed",
-                      params: {
-                        threadId: nativeThreadId,
-                        turn: makeCodexReplayTurn({ id: nativeTurnId, status: "completed" }),
+                  closesEarly || ending === "Codex closes its thread without turn/completed"
+                    ? {
+                        type: "emit_inbound",
+                        label: "thread/closed",
+                        afterMs: closesEarly ? 100 : 20_000,
+                        frame: { method: "thread/closed", params: { threadId: nativeThreadId } },
+                      }
+                    : {
+                        type: "emit_inbound",
+                        label: "turn/completed",
+                        afterMs: 20_000,
+                        frame: {
+                          method: "turn/completed",
+                          params: {
+                            threadId: nativeThreadId,
+                            turn: makeCodexReplayTurn({ id: nativeTurnId, status: "completed" }),
+                          },
+                        },
                       },
-                    },
-                  },
                 ] satisfies Array<CodexReplay.CodexAppServerReplayEntry>)),
           ],
         }),
@@ -12484,6 +12494,16 @@ exec "$bin" "$@"`,
             event.providerTurn.tokenUsage?.usedTokens === usage.totalTokens,
         ),
       );
+      if (closesEarly) {
+        yield* TestClock.adjust("1 second");
+        yield* harness.awaitTerminal(1);
+        assert.equal((yield* Fiber.join(stopping))._tag, "Success");
+        assert.deepEqual(
+          harness.terminalEvents().map((event) => event.status),
+          ["interrupted"],
+        );
+        return;
+      }
       yield* TestClock.adjust(pastDeadline ? "15 seconds" : "10 seconds");
 
       const stopped = yield* Fiber.join(stopping);

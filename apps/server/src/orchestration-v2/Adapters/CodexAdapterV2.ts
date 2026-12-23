@@ -5993,7 +5993,11 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               });
               yield* releaseSettledTurnIfIdle(context.nativeTurnId);
             }
-          }).pipe(Effect.orDie, turnTerminalizationPermit.withPermits(1)),
+          }).pipe(
+            turnTerminalizationPermit.withPermits(1),
+            Effect.andThen(() => finalizeStoppedThread(payload.threadId)),
+            Effect.orDie,
+          ),
         );
 
         yield* client.handleServerNotification("item/started", (payload) =>
@@ -7781,6 +7785,26 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             }),
           );
 
+        // An unsubscribed thread can close without turn/completed. Only settle a requested Stop.
+        const finalizeStoppedThread = Effect.fnUntraced(function* (nativeThreadId: string) {
+          const interrupting = yield* Ref.get(interruptingNativeTurns);
+          if (interrupting.size === 0) return;
+          const completedAt = yield* DateTime.now;
+          for (const context of (yield* Ref.get(activeTurns)).values()) {
+            if (
+              context.providerThread.nativeThreadRef?.nativeId !== nativeThreadId ||
+              !interrupting.has(context.nativeTurnId)
+            )
+              continue;
+            yield* finalizeCodexTurn({
+              context,
+              nativeTurnId: context.nativeTurnId,
+              status: "interrupted",
+              completedAt,
+            });
+          }
+        });
+
         // A retry that ends on 429 is the same exhaustion responseTooManyFailedAttempts reports.
         const failStalledProviderRetry = Effect.fn("CodexAdapterV2.failStalledProviderRetry")(
           function* (
@@ -8994,23 +9018,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 }
                 yield* client.request("thread/unsubscribe", { threadId: nativeThreadId });
               }
-              // No turn/completed arrives for an unloaded thread, so a Stop Codex never
-              // confirmed would otherwise keep its turn open for the life of the session.
-              const interrupting = yield* Ref.get(interruptingNativeTurns);
-              const completedAt = yield* DateTime.now;
-              for (const context of (yield* Ref.get(activeTurns)).values()) {
-                if (
-                  context.providerThread.id !== unloadInput.providerThread.id ||
-                  !interrupting.has(context.nativeTurnId)
-                )
-                  continue;
-                yield* finalizeCodexTurn({
-                  context,
-                  nativeTurnId: context.nativeTurnId,
-                  status: "interrupted",
-                  completedAt,
-                });
-              }
+              yield* finalizeStoppedThread(nativeThreadId);
             },
             (effect, unloadInput) =>
               effect.pipe(

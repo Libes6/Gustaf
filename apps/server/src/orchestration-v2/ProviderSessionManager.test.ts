@@ -6342,13 +6342,21 @@ it.effect(
         // Each scheduled "fresh session" round opens a new native thread in the same app thread.
         for (const round of [1, 2]) {
           const runId = idAllocator.derive.run({ threadId, ordinal: round });
-          const providerThread = makeProviderThread({
+          const loaded = makeProviderThread({
             idAllocator,
             threadId,
             providerSessionId,
             now,
             nativeThreadId: `native-round-${round}`,
           });
+          // The adapter loads under the native ID. TurnStart then restores the app's pending ID.
+          yield* runtime.resumeThread({
+            threadId,
+            providerThread: loaded,
+            modelSelection,
+            runtimePolicy,
+          });
+          const providerThread = { ...loaded, id: ProviderThreadId.make(`pending-${round}`) };
           yield* runtime.startTurn({
             appThread: (yield* projectionStore.getThreadProjection(threadId)).thread,
             threadId,
@@ -6368,6 +6376,10 @@ it.effect(
             modelSelection,
             runtimePolicy,
           });
+          if (round === 1) {
+            yield* TestClock.adjust("1 second");
+            assert.deepEqual((yield* Ref.get(state)).unloadedNativeThreadIds, []);
+          }
           const subscription = yield* runtime.subscribeEvents!;
           yield* Queue.offer((yield* Ref.get(state)).eventQueues.get(String(providerSessionId))!, {
             type: "turn.terminal",
